@@ -2,8 +2,8 @@ import SwiftUI
 import SwiftData
 import UserNotifications
 
-/// Tab shell. Shows a 3-screen onboarding flow on first launch (no plan yet);
-/// once a `TrainerPlanEntity` exists, hands it down to the four tabs. Also owns
+/// Tab shell. Shows a one-screen onboarding flow on first launch (no plan yet);
+/// once a `TrainerPlanEntity` exists, hands it down to the five tabs. Also owns
 /// notification setup, deep-link routing, and keeps `AppModel`'s derived
 /// engines in sync with the live (editable) variant/ingredient data.
 ///
@@ -31,17 +31,20 @@ struct RootView: View {
                     WeekView(plan: plan)
                         .tabItem { Label("Week", systemImage: "calendar") }
                         .tag(1)
+                    ShoppingListView(plan: plan)
+                        .tabItem { Label("Shopping", systemImage: "cart.fill") }
+                        .tag(2)
                     InventoryView(plan: plan)
                         .tabItem { Label("Fridge", systemImage: "refrigerator.fill") }
-                        .tag(2)
+                        .tag(3)
                     PlanEntryView(plan: plan)
                         .tabItem { Label("Plan", systemImage: "slider.horizontal.3") }
-                        .tag(3)
+                        .tag(4)
                 }
                 .task {
                     UNUserNotificationCenter.current().delegate = router
                     if await ReminderScheduler.requestAuthorization() {
-                        await ReminderScheduler.reschedule(thursdayGym: plan.gymThursday)
+                        await ReminderScheduler.reschedule()
                         await MealNotificationScheduler.reschedule(model: model, plan: plan)
                     }
                 }
@@ -55,7 +58,7 @@ struct RootView: View {
                     case .cookMode(let sessionID):
                         CookModeView(sessionID: sessionID, plan: plan)
                     case .grocery:
-                        GroceryListView(plan: plan)
+                        ShoppingListView(plan: plan, showsDone: true)
                     }
                 }
             } else if seeded {

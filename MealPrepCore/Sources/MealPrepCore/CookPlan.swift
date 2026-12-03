@@ -40,8 +40,61 @@ public struct ContainerPortion: Identifiable, Equatable, Sendable {
     public let lines: [RecipeLine]
 }
 
+/// "Cook the total raw amount → after cooking, weigh the total and divide it
+/// into N containers" — no per-portion weighing of raw meat. One guide per
+/// meal template in the session (e.g. bolognese ×4 lunches).
+public struct BatchCookGuide: Identifiable, Equatable, Sendable {
+    public struct Ingredient: Identifiable, Equatable, Sendable {
+        public var id: String { ingredientID }
+        public let ingredientID: String
+        public let name: String
+        public let totalRawGrams: Double
+        /// raw × cookedYieldFactor — what it should roughly weigh once cooked.
+        public let expectedCookedGrams: Double
+        public let unit: MeasureUnit
+    }
+    /// One container's share of the cooked total (fractions sum to 1).
+    public struct Container: Identifiable, Equatable, Sendable {
+        public var id: String { "\(dayOffset)-\(profileID)" }
+        public let dayOffset: Int
+        public let profileID: String
+        public let profileName: String
+        public let fraction: Double
+    }
+
+    public var id: String { mealID }
+    public let mealID: String
+    public let mealName: String
+    public let ingredients: [Ingredient]
+    public let containers: [Container]
+    public var expectedCookedTotalGrams: Double { ingredients.map(\.expectedCookedGrams).reduce(0, +) }
+    /// True when every container gets the same share (Her-only lunches) — the
+    /// UI can then just say "divide into N equal containers".
+    public var isEqualSplit: Bool {
+        guard let first = containers.first else { return true }
+        return containers.allSatisfy { abs($0.fraction - first.fraction) < 0.0001 }
+    }
+}
+
+/// One item on the every-2-days breakfast/snack prep checklist (fresh-only
+/// meals: overnight-oats jars, yogurt jars, boiled eggs, packed snacks).
+public struct PrepChecklistItem: Identifiable, Equatable, Sendable {
+    public var id: String { "\(dayOffset)-\(mealID)" }
+    public let dayOffset: Int
+    public let mealID: String
+    public let mealName: String
+    public let mealType: MealType
+    public let note: String?
+    /// Raw grams summed over everyone who eats this meal.
+    public let lines: [RecipeLine]
+    public let servings: Int
+}
+
 public struct CookPlan: Equatable, Sendable {
     public let sessionID: String
+    /// Prep day (lunches + breakfast/snack prep + dinner) vs dinner only.
+    public let isPrepDay: Bool
+    public let budgetMinutes: Int
     public let stations: [StationPlan]
     /// Wall-clock estimate: max(sum of active-step minutes, longest single
     /// passive step) — active steps need your hands one at a time; passive
@@ -49,6 +102,10 @@ public struct CookPlan: Equatable, Sendable {
     public let totalMinutes: Int
     public let batchGrams: [BatchIngredientAmount]
     public let containerPortions: [ContainerPortion]
+    public let batchGuides: [BatchCookGuide]
+    /// Breakfast/snack prep for the prep days (prep sessions only).
+    public let prepChecklist: [PrepChecklistItem]
+    public var isOverBudget: Bool { totalMinutes > budgetMinutes }
 }
 
 /// Builds a merged, parallelized Cook Mode plan for one cook session from
@@ -70,8 +127,12 @@ public struct CookPlanBuilder: Sendable {
             .map { $0.1 }
 
         // MARK: Stations (grouped by equipment, for the merged parallel view)
+        // A meal template cooked for several days is cooked ONCE in a bigger
+        // batch, so its steps count once.
+        var seenTemplates = Set<String>()
+        let uniqueMeals = sessionMeals.filter { seenTemplates.insert($0.meal.id).inserted }
         var byMethod: [CookMethod: [CookStepInstance]] = [:]
-        for meal in sessionMeals {
+        for meal in uniqueMeals {
             for step in meal.meal.cookSteps {
                 let instance = CookStepInstance(id: "\(meal.id)-\(step.text)", mealName: meal.meal.name, step: step)
                 byMethod[step.method, default: []].append(instance)
@@ -83,22 +144,75 @@ public struct CookPlanBuilder: Sendable {
         }
 
         // MARK: Total session time (all steps across all stations combined)
-        let allSteps = sessionMeals.flatMap { $0.meal.cookSteps }
+        let allSteps = uniqueMeals.flatMap { $0.meal.cookSteps }
         let totalMinutes = Self.duration(allSteps)
 
         // MARK: Batch grams + container portions
         var totals: [String: Double] = [:]
         var portions: [ContainerPortion] = []
+        // Per-template accumulators for the batch-cook guides.
+        var guideTotals: [String: [String: Double]] = [:]
+        var guideContainers: [String: [(Int, Profile, Double)]] = [:]   // (day, profile, raw grams)
+        var guideOrder: [(String, String)] = []                          // (mealID, name)
         for dayOffset in session.coversDayOffsets {
             guard let day = week.day(dayOffset) else { continue }
             for meal in day.meals where meal.cookSessionID == session.id {
-                for profile in profiles {
+                if guideTotals[meal.meal.id] == nil {
+                    guideTotals[meal.meal.id] = [:]
+                    guideOrder.append((meal.meal.id, meal.meal.name))
+                }
+                for profile in profiles where profile.eats(meal.meal.mealType) {
                     let lines = portioner.lines(for: meal.meal, multiplier: profile.portionMultiplier)
-                    for line in lines { totals[line.ingredientID, default: 0] += line.baseRawGrams }
+                    for line in lines {
+                        totals[line.ingredientID, default: 0] += line.baseRawGrams
+                        guideTotals[meal.meal.id, default: [:]][line.ingredientID, default: 0] += line.baseRawGrams
+                    }
+                    guideContainers[meal.meal.id, default: []]
+                        .append((dayOffset, profile, lines.map(\.baseRawGrams).reduce(0, +)))
                     portions.append(ContainerPortion(
                         dayOffset: dayOffset, profileID: profile.id, profileName: profile.name,
                         mealID: meal.meal.id, mealName: meal.meal.name, lines: lines
                     ))
+                }
+            }
+        }
+
+        let guides = guideOrder.map { mealID, name -> BatchCookGuide in
+            let ingredients = (guideTotals[mealID] ?? [:]).compactMap { id, grams -> BatchCookGuide.Ingredient? in
+                guard let ing = database.ingredient(id: id) else { return nil }
+                return BatchCookGuide.Ingredient(ingredientID: id, name: ing.name, totalRawGrams: grams,
+                                                 expectedCookedGrams: ing.cookedGrams(forRawGrams: grams),
+                                                 unit: ing.unit)
+            }.sorted { $0.totalRawGrams > $1.totalRawGrams }
+            let raw = guideContainers[mealID] ?? []
+            let sum = raw.map(\.2).reduce(0, +)
+            let containers = raw.map { day, profile, grams in
+                BatchCookGuide.Container(dayOffset: day, profileID: profile.id, profileName: profile.name,
+                                         fraction: sum > 0 ? grams / sum : 1.0 / Double(max(1, raw.count)))
+            }
+            return BatchCookGuide(mealID: mealID, mealName: name, ingredients: ingredients, containers: containers)
+        }
+
+        // Tomorrow's no-cook breakfast/snack prep checklist.
+        var prep: [PrepChecklistItem] = []
+        if session.isPrepDay {
+            for dayOffset in session.prepDayOffsets {
+                guard let day = week.day(dayOffset) else { continue }
+                for meal in day.meals where meal.cookSessionID == nil && meal.meal.mealType != .dinner {
+                    let eaters = profiles.filter { $0.eats(meal.meal.mealType) }
+                    var lineTotals: [String: Double] = [:]
+                    var order: [String] = []
+                    for profile in eaters {
+                        for line in portioner.lines(for: meal.meal, multiplier: profile.portionMultiplier) {
+                            if lineTotals[line.ingredientID] == nil { order.append(line.ingredientID) }
+                            lineTotals[line.ingredientID, default: 0] += line.baseRawGrams
+                        }
+                    }
+                    prep.append(PrepChecklistItem(
+                        dayOffset: dayOffset, mealID: meal.meal.id, mealName: meal.meal.name,
+                        mealType: meal.meal.mealType, note: meal.meal.prepNote,
+                        lines: order.map { RecipeLine(ingredientID: $0, baseRawGrams: lineTotals[$0] ?? 0) },
+                        servings: eaters.count))
                 }
             }
         }
@@ -111,8 +225,10 @@ public struct CookPlanBuilder: Sendable {
             ($0.dayOffset, $0.mealID, $0.profileID) < ($1.dayOffset, $1.mealID, $1.profileID)
         }
 
-        return CookPlan(sessionID: session.id, stations: stations, totalMinutes: totalMinutes,
-                        batchGrams: batchGrams, containerPortions: sortedPortions)
+        return CookPlan(sessionID: session.id, isPrepDay: session.isPrepDay, budgetMinutes: session.budgetMinutes,
+                        stations: stations, totalMinutes: totalMinutes,
+                        batchGrams: batchGrams, containerPortions: sortedPortions,
+                        batchGuides: guides, prepChecklist: prep)
     }
 
     /// All-passive steps overlap (you start them and walk away) — duration is

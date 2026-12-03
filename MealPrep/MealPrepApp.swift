@@ -14,6 +14,7 @@ struct MealPrepApp: App {
         // editable plan (variants/meals/ingredients, seeded from bundled JSON).
         .modelContainer(for: [TrainerPlanEntity.self, DailyLogEntity.self, CookSessionLogEntity.self,
                              FridgeItemEntity.self, VariantEntity.self, MealEntity.self,
-                             VariantChangeEntity.self, IngredientEntity.self])
+                             VariantChangeEntity.self, IngredientEntity.self, StoredMealEntity.self,
+                             ShoppingListEntity.self])
     }
 }

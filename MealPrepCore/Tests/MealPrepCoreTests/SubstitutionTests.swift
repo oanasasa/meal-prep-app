@@ -139,3 +139,58 @@ struct SubstitutionTests {
         }
     }
 }
+
+@Suite("Her food preferences")
+struct PreferenceTests {
+    @Test func riceIsNeverSuggested() throws {
+        let db = try IngredientDatabase.loadBundled()
+        let engine = SubstitutionEngine(database: db)
+        let meal = [RecipeLine(ingredientID: "potato", baseRawGrams: 225),
+                    RecipeLine(ingredientID: "turkey-breast", baseRawGrams: 160)]
+        let offers = try engine.suggestions(forMissing: "potato", in: meal, limit: 50)
+        #expect(!offers.isEmpty)
+        #expect(offers.allSatisfy { !FoodPreferences.isRice($0.substitute) })
+        #expect(engine.neverSuggest.contains("white-rice-dry"))
+    }
+
+    @Test func dislikedFoodsAreNeverSuggestedOrPlanned() throws {
+        let db = try IngredientDatabase.loadBundled()
+        let engine = SubstitutionEngine(database: db)
+        let disliked: Set<String> = ["apple", "kiwi", "ground-turkey", "turkey-mince-lean", "egg-white"]
+        #expect(disliked.isSubset(of: engine.neverSuggest))
+        // Fruit swap for a pear never offers apple or kiwi.
+        let snack = [RecipeLine(ingredientID: "pear", baseRawGrams: 180)]
+        let fruit = try engine.suggestions(forMissing: "pear", in: snack, limit: 50)
+        #expect(!fruit.isEmpty)
+        #expect(fruit.allSatisfy { !disliked.contains($0.substitute.id) })
+        // Chicken swap never offers ground turkey.
+        let lunch = [RecipeLine(ingredientID: "chicken-breast", baseRawGrams: 200)]
+        let protein = try engine.suggestions(forMissing: "chicken-breast", in: lunch, limit: 50)
+        #expect(protein.allSatisfy { !disliked.contains($0.substitute.id) })
+        // And no meal or trainer alternative in the plan uses them.
+        for v in try VariantLibrary.loadBundled().all {
+            for m in v.meals {
+                let ids = m.lines.map(\.ingredientID) + m.alternatives.flatMap { $0.lines.map(\.ingredientID) }
+                #expect(disliked.isDisjoint(with: ids), "\(m.id) uses a disliked food")
+            }
+        }
+    }
+
+    @Test func driftWarningOnlyBeyondFivePercentKcalOrProtein() {
+        let original = MacroVector.v(1800, 150, 180, 55)
+        #expect(!VariantDrift.isDrifted(original: original, current: .v(1850, 148, 220, 70)))
+        #expect(VariantDrift.isDrifted(original: original, current: .v(1900, 150, 180, 55)))
+        #expect(VariantDrift.isDrifted(original: original, current: .v(1800, 140, 180, 55)))
+    }
+}
+
+@Suite("Partner portions")
+struct PartnerScopeTests {
+    @Test func partnerOnlyEatsDinnerByDefault() {
+        let partner = Profile(id: "him", name: "Partner", dailyTarget: .v(0, 0, 0, 0),
+                              portionMultiplier: 1.4, mealTypes: [.dinner])
+        #expect(partner.eats(.dinner))
+        #expect(!partner.eats(.lunch))
+        #expect(!partner.eats(.snack))
+    }
+}

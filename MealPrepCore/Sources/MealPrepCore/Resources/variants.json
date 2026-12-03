@@ -1,158 +1,199 @@
 [
   {
-    "id": "V1", "name": "Variant 1",
+    "id": "V1", "name": "Variant 1", "weeklyFrequency": 1,
     "meals": [
-      { "id": "v1-m1", "name": "Eggs & toast breakfast", "mealType": "breakfast", "freshOnly": true,
+      { "id": "v1-m1", "name": "Boiled eggs & cottage cheese", "mealType": "breakfast", "freshOnly": true,
         "lines": [
-          { "ingredientID": "egg-whole", "baseRawGrams": 165 },
-          { "ingredientID": "egg-white", "baseRawGrams": 200 },
-          { "ingredientID": "bread-wholemeal", "baseRawGrams": 80 },
-          { "ingredientID": "butter", "baseRawGrams": 15 },
-          { "ingredientID": "mixed-vegetables", "baseRawGrams": 100 }
+          { "ingredientID": "egg-whole", "baseRawGrams": 150 },
+          { "ingredientID": "cottage-cheese-light", "baseRawGrams": 150 },
+          { "ingredientID": "fresh-veg-mix", "baseRawGrams": 100 }
+        ],
+        "prepNote": "Eggs hard-boiled the evening before (boil 6 = 2 days), eaten cold.",
+        "alternatives": [
+          { "id": "v1-m1-alt-eggs", "name": "5 hard-boiled eggs & veg",
+            "lines": [
+              { "ingredientID": "egg-whole", "baseRawGrams": 250 },
+              { "ingredientID": "fresh-veg-mix", "baseRawGrams": 100 }
+            ] }
         ] },
-      { "id": "v1-m2", "name": "Chicken pasta", "mealType": "lunch", "batchSafe": true,
+      { "id": "v1-m2", "name": "Chicken pasta in tomato sauce", "mealType": "lunch", "batchSafe": true, "freezerSafe": true,
         "lines": [
-          { "ingredientID": "pasta-dry", "baseRawGrams": 90 },
+          { "ingredientID": "pasta-dry", "baseRawGrams": 60 },
           { "ingredientID": "chicken-breast", "baseRawGrams": 170 },
           { "ingredientID": "tomato-sauce", "baseRawGrams": 100 },
-          { "ingredientID": "parmesan", "baseRawGrams": 10 },
-          { "ingredientID": "olive-oil", "baseRawGrams": 10 }
+          { "ingredientID": "parmesan", "baseRawGrams": 10 }
         ],
         "cookSteps": [
-          { "text": "Season chicken breasts, bake at 200°C", "minutes": 22, "method": "oven", "isPassive": true },
-          { "text": "Boil pasta until al dente", "minutes": 10, "method": "stovetop", "isPassive": true },
-          { "text": "Warm tomato sauce on low heat", "minutes": 5, "method": "stovetop", "isPassive": true },
-          { "text": "Slice baked chicken, toss everything with parmesan", "minutes": 3, "method": "stovetop" }
+          { "text": "Chicken breasts on a parchment-lined tray, 2–3 oil sprays, bake at 200°C", "minutes": 22, "method": "oven", "isPassive": true },
+          { "text": "Boil pasta 1 min less than al dente (it softens on reheating)", "minutes": 9, "method": "stovetop", "isPassive": true },
+          { "text": "Dice the baked chicken, mix with pasta, passata and parmesan", "minutes": 5, "method": "stovetop" }
         ] },
-      { "id": "v1-m3", "name": "Greek yogurt bowl", "mealType": "snack", "freshOnly": true,
+      { "id": "v1-m3", "name": "Choco-honey yogurt bowl", "mealType": "snack", "freshOnly": true,
         "lines": [
           { "ingredientID": "greek-yogurt-2", "baseRawGrams": 200 },
-          { "ingredientID": "banana", "baseRawGrams": 120 },
+          { "ingredientID": "banana", "baseRawGrams": 118 },
           { "ingredientID": "honey", "baseRawGrams": 15 },
           { "ingredientID": "dark-chocolate", "baseRawGrams": 10 }
         ] },
-      { "id": "v1-m4", "name": "Beef tacos & potatoes", "mealType": "dinner", "batchSafe": true,
+      { "id": "v1-m4", "name": "Beef tacos with baked potatoes", "mealType": "dinner", "batchSafe": true,
         "lines": [
           { "ingredientID": "beef-mince-10", "baseRawGrams": 150 },
           { "ingredientID": "potato", "baseRawGrams": 150 },
-          { "ingredientID": "tortilla-wholewheat", "baseRawGrams": 50 },
+          { "ingredientID": "tortilla-small", "baseRawGrams": 50 },
           { "ingredientID": "salsa", "baseRawGrams": 25 },
-          { "ingredientID": "avocado", "baseRawGrams": 30 }
+          { "ingredientID": "avocado", "baseRawGrams": 15 }
         ],
+        "prepNote": "Tortillas, salsa and avocado are added fresh when serving.",
         "cookSteps": [
-          { "text": "Cube potatoes, roast at 200°C", "minutes": 30, "method": "oven", "isPassive": true },
-          { "text": "Brown beef mince with taco seasoning", "minutes": 10, "method": "stovetop" },
-          { "text": "Warm tortillas, slice avocado, plate with salsa", "minutes": 3, "method": "noCook" }
+          { "text": "Potato cubes in the air fryer, 2–3 oil sprays, 200°C", "minutes": 22, "method": "airFryer", "isPassive": true },
+          { "text": "Brown beef mince with onion powder and taco spices", "minutes": 10, "method": "stovetop" },
+          { "text": "Simmer the mince with a splash of water", "minutes": 5, "method": "stovetop", "isPassive": true }
         ] }
     ]
   },
   {
-    "id": "V2", "name": "Variant 2",
+    "id": "V2", "name": "Variant 2", "weeklyFrequency": 2,
     "meals": [
-      { "id": "v2-m1", "name": "Protein oats bowl", "mealType": "breakfast", "freshOnly": true,
+      { "id": "v2-m1", "name": "Protein overnight oats", "mealType": "breakfast", "freshOnly": true,
         "lines": [
-          { "ingredientID": "oats", "baseRawGrams": 70 },
+          { "ingredientID": "oats", "baseRawGrams": 50 },
           { "ingredientID": "greek-yogurt-2", "baseRawGrams": 250 },
           { "ingredientID": "whey-protein", "baseRawGrams": 30 },
           { "ingredientID": "mixed-berries", "baseRawGrams": 100 },
           { "ingredientID": "peanut-butter", "baseRawGrams": 15 }
-        ] },
-      { "id": "v2-m2", "name": "Chicken wraps", "mealType": "lunch", "freshOnly": true,
+        ],
+        "prepNote": "Made in a jar the night before." },
+      { "id": "v2-m2", "name": "Chicken wraps", "mealType": "lunch", "batchSafe": true, "freezerSafe": true,
         "lines": [
           { "ingredientID": "chicken-breast", "baseRawGrams": 180 },
-          { "ingredientID": "tortilla-wholewheat", "baseRawGrams": 75 },
+          { "ingredientID": "tortilla-small", "baseRawGrams": 50 },
           { "ingredientID": "mixed-vegetables", "baseRawGrams": 150 },
           { "ingredientID": "guacamole", "baseRawGrams": 30 },
           { "ingredientID": "greek-yogurt-sauce", "baseRawGrams": 30 }
+        ],
+        "prepNote": "Cook the chicken + veg filling the evening before and keep it in the fridge. Pack guacamole and yogurt-herb sauce fresh, assemble at the office.",
+        "cookSteps": [
+          { "text": "Chicken strips + frozen veg on a parchment tray, 2–3 oil sprays, 200°C", "minutes": 20, "method": "oven", "isPassive": true },
+          { "text": "Stir yogurt sauce: Greek yogurt, herbs, lemon, garlic", "minutes": 3, "method": "noCook" }
         ] },
-      { "id": "v2-m3", "name": "Protein pudding & apple", "mealType": "snack", "freshOnly": true,
+      { "id": "v2-m3", "name": "Protein pudding & pear", "mealType": "snack", "freshOnly": true,
         "lines": [
           { "ingredientID": "protein-pudding-milbona", "baseRawGrams": 200 },
-          { "ingredientID": "apple", "baseRawGrams": 180 }
+          { "ingredientID": "pear", "baseRawGrams": 180 }
+        ],
+        "prepNote": "Any seasonal fruit works — swap in mandarins or a persimmon.",
+        "alternatives": [
+          { "id": "v2-m3-alt-mandarins", "name": "With 2 mandarins",
+            "lines": [ { "ingredientID": "protein-pudding-milbona", "baseRawGrams": 200 }, { "ingredientID": "mandarin", "baseRawGrams": 190 } ] },
+          { "id": "v2-m3-alt-persimmon", "name": "With a persimmon",
+            "lines": [ { "ingredientID": "protein-pudding-milbona", "baseRawGrams": 200 }, { "ingredientID": "persimmon", "baseRawGrams": 145 } ] }
         ] },
-      { "id": "v2-m4", "name": "Turkey & rice", "mealType": "dinner", "batchSafe": true,
+      { "id": "v2-m4", "name": "Turkey with potatoes & veg", "mealType": "dinner", "batchSafe": true,
         "lines": [
           { "ingredientID": "turkey-breast", "baseRawGrams": 160 },
-          { "ingredientID": "white-rice-dry", "baseRawGrams": 75 },
-          { "ingredientID": "mixed-vegetables", "baseRawGrams": 150 },
-          { "ingredientID": "olive-oil", "baseRawGrams": 10 }
+          { "ingredientID": "potato", "baseRawGrams": 225 },
+          { "ingredientID": "mixed-vegetables", "baseRawGrams": 150 }
+        ],
+        "alternatives": [
+          { "id": "v2-m4-alt-pasta", "name": "Turkey with pasta & veg",
+            "lines": [
+              { "ingredientID": "turkey-breast", "baseRawGrams": 160 },
+              { "ingredientID": "pasta-dry", "baseRawGrams": 50 },
+              { "ingredientID": "mixed-vegetables", "baseRawGrams": 150 }
+            ] }
         ],
         "cookSteps": [
-          { "text": "Season turkey breast, bake at 190°C", "minutes": 25, "method": "oven", "isPassive": true },
-          { "text": "Rinse rice, start rice cooker", "minutes": 20, "method": "riceCooker", "isPassive": true },
-          { "text": "Steam mixed vegetables", "minutes": 8, "method": "stovetop", "isPassive": true },
-          { "text": "Slice turkey, drizzle with olive oil, plate", "minutes": 3, "method": "noCook" }
+          { "text": "Potato cubes in the air fryer, 2–3 oil sprays, 200°C", "minutes": 22, "method": "airFryer", "isPassive": true },
+          { "text": "Turkey breast + veg on a parchment tray, bake at 200°C", "minutes": 20, "method": "oven", "isPassive": true },
+          { "text": "Slice turkey, split into today's plates + tomorrow's container", "minutes": 4, "method": "noCook" }
         ] }
     ]
   },
   {
-    "id": "V3", "name": "Variant 3",
+    "id": "V3", "name": "Variant 3", "weeklyFrequency": 1,
     "meals": [
-      { "id": "v3-m1", "name": "Protein French toast", "mealType": "breakfast", "freshOnly": true,
+      { "id": "v3-m1", "name": "Protein French toast", "mealType": "breakfast", "freezerSafe": true,
         "lines": [
-          { "ingredientID": "toast-bread-wholewheat", "baseRawGrams": 100 },
-          { "ingredientID": "egg-whole", "baseRawGrams": 110 },
-          { "ingredientID": "egg-white", "baseRawGrams": 150 },
+          { "ingredientID": "toast-bread-wholewheat", "baseRawGrams": 40 },
+          { "ingredientID": "egg-whole", "baseRawGrams": 150 },
           { "ingredientID": "cinnamon", "baseRawGrams": 5 },
-          { "ingredientID": "strawberries", "baseRawGrams": 100 },
+          { "ingredientID": "mixed-berries", "baseRawGrams": 100 },
+          { "ingredientID": "greek-yogurt-2", "baseRawGrams": 50 },
           { "ingredientID": "sugar-free-syrup", "baseRawGrams": 10 }
+        ],
+        "prepNote": "Cooked the evening before and kept in the fridge; reheat in the toaster or microwave. Top with thawed frozen berries, a spoon of Greek yogurt and the syrup.",
+        "cookSteps": [
+          { "text": "Dip bread in 3 beaten whole eggs + cinnamon; air-fry at 180°C", "minutes": 8, "method": "airFryer", "isPassive": true },
+          { "text": "Cool, then box it for the fridge", "minutes": 2, "method": "noCook" }
         ] },
-      { "id": "v3-m2", "name": "Creamy turkey pasta", "mealType": "lunch", "batchSafe": true,
+      { "id": "v3-m2", "name": "Creamy chicken & mushroom pasta", "mealType": "lunch", "batchSafe": true, "freezerSafe": true,
         "lines": [
-          { "ingredientID": "pasta-dry", "baseRawGrams": 90 },
-          { "ingredientID": "ground-turkey", "baseRawGrams": 180 },
+          { "ingredientID": "pasta-dry", "baseRawGrams": 70 },
+          { "ingredientID": "chicken-breast", "baseRawGrams": 200 },
           { "ingredientID": "light-cream-cheese", "baseRawGrams": 50 },
           { "ingredientID": "mushrooms", "baseRawGrams": 100 },
           { "ingredientID": "parmesan", "baseRawGrams": 10 }
         ],
+        "prepNote": "Cream sauce may separate a little on reheating — stir well.",
         "cookSteps": [
-          { "text": "Boil pasta until al dente", "minutes": 10, "method": "stovetop", "isPassive": true },
-          { "text": "Brown ground turkey with mushrooms", "minutes": 12, "method": "stovetop" },
-          { "text": "Stir in cream cheese and parmesan, combine with pasta", "minutes": 4, "method": "stovetop" }
+          { "text": "Dice chicken breast; brown it with frozen diced onion (or onion powder) and sliced mushrooms", "minutes": 12, "method": "stovetop" },
+          { "text": "Stir in light cream cheese and a splash of water, simmer", "minutes": 15, "method": "stovetop", "isPassive": true },
+          { "text": "Boil pasta 1 min less than al dente", "minutes": 9, "method": "stovetop", "isPassive": true },
+          { "text": "Mix pasta into the sauce with parmesan", "minutes": 3, "method": "stovetop" }
         ] },
-      { "id": "v3-m3", "name": "Yogurt & granola snack", "mealType": "snack", "freshOnly": true,
+      { "id": "v3-m3", "name": "Yogurt with pomegranate & granola", "mealType": "snack", "freshOnly": true,
         "lines": [
           { "ingredientID": "greek-yogurt-2", "baseRawGrams": 200 },
-          { "ingredientID": "kiwi", "baseRawGrams": 75 },
+          { "ingredientID": "pomegranate-arils", "baseRawGrams": 60 },
           { "ingredientID": "sugar-free-granola", "baseRawGrams": 25 }
+        ],
+        "prepNote": "Pack granola separately; add when eating so it stays crunchy. Any seasonal fruit works.",
+        "alternatives": [
+          { "id": "v3-m3-alt-mandarin", "name": "With a mandarin",
+            "lines": [ { "ingredientID": "greek-yogurt-2", "baseRawGrams": 200 }, { "ingredientID": "mandarin", "baseRawGrams": 95 }, { "ingredientID": "sugar-free-granola", "baseRawGrams": 25 } ] },
+          { "id": "v3-m3-alt-pear", "name": "With half a pear",
+            "lines": [ { "ingredientID": "greek-yogurt-2", "baseRawGrams": 200 }, { "ingredientID": "pear", "baseRawGrams": 90 }, { "ingredientID": "sugar-free-granola", "baseRawGrams": 25 } ] }
         ] },
-      { "id": "v3-m4", "name": "Steak & potatoes", "mealType": "dinner", "batchSafe": true,
+      { "id": "v3-m4", "name": "Steak, baked potatoes & veg", "mealType": "dinner", "batchSafe": true,
         "lines": [
           { "ingredientID": "lean-beef-steak", "baseRawGrams": 180 },
-          { "ingredientID": "potato", "baseRawGrams": 250 },
+          { "ingredientID": "potato", "baseRawGrams": 150 },
           { "ingredientID": "mixed-vegetables", "baseRawGrams": 200 },
           { "ingredientID": "olive-oil", "baseRawGrams": 10 }
         ],
+        "prepNote": "Steak is best cooked fresh on evening 1 and gently reheated on evening 2.",
         "cookSteps": [
-          { "text": "Cube potatoes, roast at 200°C", "minutes": 30, "method": "oven", "isPassive": true },
-          { "text": "Steam mixed vegetables", "minutes": 8, "method": "stovetop", "isPassive": true },
-          { "text": "Pan-sear steak to preference, rest, slice", "minutes": 10, "method": "stovetop" }
+          { "text": "Potato cubes in the air fryer, 200°C", "minutes": 22, "method": "airFryer", "isPassive": true },
+          { "text": "Veg on a parchment tray with the olive oil, roast at 200°C", "minutes": 20, "method": "oven", "isPassive": true },
+          { "text": "Sear the steak in a hot pan", "minutes": 8, "method": "stovetop" }
         ] }
     ]
   },
   {
-    "id": "V4", "name": "Variant 4",
+    "id": "V4", "name": "Variant 4", "weeklyFrequency": 3,
     "meals": [
-      { "id": "v4-m1", "name": "Yogurt granola bowl", "mealType": "breakfast", "freshOnly": true,
+      { "id": "v4-m1", "name": "Yogurt, granola, banana & peanut butter", "mealType": "breakfast", "freshOnly": true,
         "lines": [
           { "ingredientID": "greek-yogurt-2", "baseRawGrams": 250 },
-          { "ingredientID": "sugar-free-granola", "baseRawGrams": 80 },
-          { "ingredientID": "banana", "baseRawGrams": 120 },
+          { "ingredientID": "sugar-free-granola", "baseRawGrams": 40 },
+          { "ingredientID": "banana", "baseRawGrams": 118 },
           { "ingredientID": "peanut-butter", "baseRawGrams": 15 }
-        ] },
-      { "id": "v4-m2", "name": "Beef bolognese pasta", "mealType": "lunch", "batchSafe": true,
+        ],
+        "prepNote": "Yogurt jar prepped ahead; granola kept separate." },
+      { "id": "v4-m2", "name": "Beef bolognese pasta", "mealType": "lunch", "batchSafe": true, "freezerSafe": true,
         "lines": [
-          { "ingredientID": "pasta-dry", "baseRawGrams": 90 },
+          { "ingredientID": "pasta-dry", "baseRawGrams": 60 },
           { "ingredientID": "beef-mince-10", "baseRawGrams": 170 },
           { "ingredientID": "tomato-sauce", "baseRawGrams": 150 },
           { "ingredientID": "parmesan", "baseRawGrams": 10 }
         ],
         "cookSteps": [
-          { "text": "Boil pasta until al dente", "minutes": 10, "method": "stovetop", "isPassive": true },
-          { "text": "Brown beef mince, add tomato sauce, simmer", "minutes": 15, "method": "stovetop" },
-          { "text": "Combine with pasta, top with parmesan", "minutes": 3, "method": "stovetop" }
+          { "text": "Brown beef mince with frozen diced onion (or onion powder)", "minutes": 10, "method": "stovetop" },
+          { "text": "Add passata, simmer the bolognese", "minutes": 20, "method": "stovetop", "isPassive": true },
+          { "text": "Boil pasta 1 min less than al dente", "minutes": 9, "method": "stovetop", "isPassive": true },
+          { "text": "Combine pasta and sauce, top with parmesan", "minutes": 3, "method": "stovetop" }
         ] },
-      { "id": "v4-m3", "name": "Protein yogurt snack", "mealType": "snack", "freshOnly": true,
+      { "id": "v4-m3", "name": "Protein berry yogurt", "mealType": "snack", "freshOnly": true,
         "lines": [
           { "ingredientID": "greek-yogurt-2", "baseRawGrams": 200 },
           { "ingredientID": "whey-protein", "baseRawGrams": 30 },
@@ -165,11 +206,11 @@
           { "ingredientID": "avocado", "baseRawGrams": 30 },
           { "ingredientID": "mixed-vegetables", "baseRawGrams": 200 }
         ],
+        "prepNote": "Avocado added fresh when serving.",
         "cookSteps": [
-          { "text": "Cube sweet potato, roast at 200°C", "minutes": 25, "method": "oven", "isPassive": true },
-          { "text": "Season chicken, bake alongside on a second tray", "minutes": 22, "method": "oven", "isPassive": true },
-          { "text": "Steam mixed vegetables", "minutes": 8, "method": "stovetop", "isPassive": true },
-          { "text": "Slice avocado, plate everything", "minutes": 3, "method": "noCook" }
+          { "text": "Sweet potato cubes in the air fryer, 2–3 oil sprays, 200°C", "minutes": 22, "method": "airFryer", "isPassive": true },
+          { "text": "Chicken breasts + veg on a parchment tray, bake at 200°C", "minutes": 22, "method": "oven", "isPassive": true },
+          { "text": "Slice chicken, split into today's plates + tomorrow's container", "minutes": 4, "method": "noCook" }
         ] }
     ]
   }

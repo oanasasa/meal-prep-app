@@ -9,6 +9,7 @@ struct SubstituteView: View {
     let title: String
     let lines: [RecipeLine]      // Her scaled grams for this meal
     let target: MacroVector      // the meal's per-plan macro target
+    var meal: MealTemplate? = nil
 
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -46,6 +47,15 @@ struct SubstituteView: View {
                     }
                 }
 
+                if let missingID, let meal {
+                    let approved = model.engine.approvedAlternatives(forMissing: missingID, in: meal)
+                    if !approved.isEmpty {
+                        Section("Trainer-approved alternative") {
+                            ForEach(approved) { alt in alternativeRow(alt) }
+                        }
+                    }
+                }
+
                 if let missingID {
                     let fridge = useFridge ? model.fridgeInventory(from: fridgeEntities) : nil
                     let suggestions = model.suggestions(forMissing: missingID, lines: lines, target: target, fridge: fridge)
@@ -69,6 +79,23 @@ struct SubstituteView: View {
                 }
             }
         }
+    }
+
+    private func alternativeRow(_ alt: MealAlternative) -> some View {
+        let macros = (try? model.calculator.baseMacros(for: alt.lines)) ?? .zero
+        let delta = MacroDelta(target: target, actual: macros)
+        let ok = delta.isWithinTolerance(0.05, enforcing: [.kcal, .protein])
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Image(systemName: "star.fill").foregroundStyle(.yellow)
+                Text(alt.name).font(.headline)
+            }
+            Text(alt.lines.map { "\(model.ingredient($0.ingredientID)?.name ?? $0.ingredientID) \(Fmt.g($0.baseRawGrams)) g" }
+                .joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+            DeltaChips(delta: delta.absolute, ok: ok)
+        }
+        .padding(.vertical, 4)
     }
 
     private func suggestionRow(_ s: SubstitutionSuggestion) -> some View {

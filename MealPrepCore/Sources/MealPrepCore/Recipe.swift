@@ -1,9 +1,10 @@
 import Foundation
 
-/// Equipment a recipe uses. Drives cook-mode parallelisation later (oven +
-/// stovetop + rice cooker running at once).
+/// Equipment a recipe uses. Drives cook-mode parallelisation (oven + air
+/// fryer + stovetop + rice cooker running at once). Each case is its own
+/// Cook Mode station, so passive steps on different stations overlap.
 public enum CookMethod: String, Codable, CaseIterable, Sendable {
-    case oven, stovetop, riceCooker, noCook
+    case oven, airFryer, stovetop, riceCooker, noCook
 }
 
 /// A recipe. `lines` are the base ("Her" reference) raw grams; the generator

@@ -31,7 +31,7 @@ public enum GroceryListBuilder {
         var totals: [String: Double] = [:]
         for day in week.days {
             for meal in day.meals {
-                for profile in profiles {
+                for profile in profiles where profile.eats(meal.meal.mealType) {
                     for line in portioner.lines(for: meal.meal, multiplier: profile.portionMultiplier) {
                         totals[line.ingredientID, default: 0] += line.baseRawGrams
                     }

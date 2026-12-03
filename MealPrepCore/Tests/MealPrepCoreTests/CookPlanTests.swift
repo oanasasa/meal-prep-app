@@ -5,15 +5,21 @@ import Testing
 struct CookPlanTests {
 
     let her = Profile(id: "her", name: "Her", dailyTarget: .v(1600, 130, 150, 50))
-    let husband = Profile(id: "him", name: "Husband", dailyTarget: .v(2300, 170, 220, 72), portionMultiplier: 1.4)
 
+    /// Week (startIndex 0), Sunday first: V4, V2, V1, V4, V3, V2, V4.
     func makeBuilder() throws -> (CookPlanBuilder, VariantWeek) {
         let db = try IngredientDatabase.loadBundled()
         let lib = try VariantLibrary.loadBundled()
         let port = VariantPortioner(calculator: PortionCalculator(database: db))
         let planner = VariantRotationPlanner(library: lib, portioner: port)
-        let week = try planner.plan(gymThursday: false, startIndex: 0)
+        let week = try planner.plan(startIndex: 0)
         return (CookPlanBuilder(database: db, portioner: port), week)
+    }
+
+    func plan(_ day: Int) throws -> CookPlan {
+        let (builder, week) = try makeBuilder()
+        let session = try #require(week.session(cookedOn: day))
+        return builder.plan(for: session, week: week, profiles: [her])
     }
 
     // MARK: - Duration model
@@ -43,66 +49,57 @@ struct CookPlanTests {
         #expect(CookPlanBuilder.duration(ovenHeavy) == 40)
     }
 
-    // MARK: - Real sessions stay within a reasonable batch-cooking budget
+    // MARK: - Real sessions
 
-    @Test func everySessionFitsUnderAnHour() throws {
+    @Test func everySessionFitsItsBudget() throws {
         let (builder, week) = try makeBuilder()
+        #expect(week.cookSessions.count == 7)
         for session in week.cookSessions {
-            let plan = builder.plan(for: session, week: week, profiles: [her, husband])
+            let plan = builder.plan(for: session, week: week, profiles: [her])
             #expect(plan.totalMinutes > 0, "\(session.id) has no timed steps")
-            #expect(plan.totalMinutes <= 60, "\(session.id) estimated at \(plan.totalMinutes) min — over budget")
+            #expect(!plan.isOverBudget, "\(session.id) estimated at \(plan.totalMinutes) min — over \(plan.budgetMinutes)")
         }
     }
 
+    @Test func sundayEveningCooksDinnerAndMondaysLunch() throws {
+        let p = try plan(0)
+        // Sun V4 dinner + Mon V2 lunch (chicken wraps). Monday's dinner waits for Monday.
+        #expect(Set(p.batchGuides.map(\.mealID)) == ["v4-m4", "v2-m2"])
+        for guide in p.batchGuides { #expect(guide.containers.count == 1) }
+        #expect(!p.batchGuides.contains { $0.mealID == "v2-m4" })
+        let chicken = try #require(p.batchGrams.first { $0.ingredientID == "chicken-breast" })
+        expectClose(chicken.totalRawGrams, 170 + 180, 1e-6)
+    }
+
+    @Test func noCookChecklistIsTomorrowsBreakfastAndSnack() throws {
+        let p = try plan(0)
+        #expect(p.prepChecklist.map(\.mealID).sorted() == ["v2-m1", "v2-m3"])   // Monday
+        #expect(p.prepChecklist.allSatisfy { $0.dayOffset == 1 && $0.servings == 1 })
+    }
+
+    @Test func saturdayEveningPrepsSunday() throws {
+        let p = try plan(6)   // Sat V4 dinner, Sun V4 lunch
+        #expect(Set(p.batchGuides.map(\.mealID)) == ["v4-m4", "v4-m2"])
+        #expect(Set(p.prepChecklist.map(\.dayOffset)) == [0])
+    }
+
+    @Test func frenchToastIsCookedTheEveningBefore() throws {
+        let p = try plan(3)   // Wednesday evening → Thursday V3
+        #expect(p.batchGuides.contains { $0.mealID == "v3-m1" })
+        #expect(p.prepChecklist.map(\.mealID) == ["v3-m3"])
+    }
+
     @Test func stationsGroupStepsByEquipment() throws {
-        let (builder, week) = try makeBuilder()
-        let sunday = try #require(week.cookSessions.first { $0.id == "sun-prep" })
-        let plan = builder.plan(for: sunday, week: week, profiles: [her, husband])
-        let methods = Set(plan.stations.map(\.method))
-        // Sunday cooks V1 (oven+stovetop) + V2 dinner (oven+riceCooker+stovetop).
-        #expect(methods.contains(.oven))
-        #expect(methods.contains(.stovetop))
-        #expect(methods.contains(.riceCooker))
+        let p = try plan(0)
+        #expect(!p.stations.isEmpty)
+        #expect(!Set(p.stations.map(\.method)).contains(.riceCooker))
     }
 
-    // MARK: - Batch grams (2 days × 2 people)
-
-    @Test func batchGramsSumBothCoveredDaysAndBothProfiles() throws {
-        let (builder, week) = try makeBuilder()
-        let sunday = try #require(week.cookSessions.first { $0.id == "sun-prep" })
-        let plan = builder.plan(for: sunday, week: week, profiles: [her, husband])
-
-        // Chicken breast appears in v1-m2 (170g, day 0 only — day 1 is V2, no chicken dinner there).
-        // Expected: her 170 + him 170*1.4 = 170 + 238 = 408g just from that one meal/day.
-        let chicken = try #require(plan.batchGrams.first { $0.ingredientID == "chicken-breast" })
-        expectClose(chicken.totalRawGrams, 170 * (1 + 1.4), 1e-6)
-    }
-
-    @Test func containerPortionsCoverEveryProfileEveryBatchMealEveryDay() throws {
-        let (builder, week) = try makeBuilder()
-        let sunday = try #require(week.cookSessions.first { $0.id == "sun-prep" })
-        let plan = builder.plan(for: sunday, week: week, profiles: [her, husband])
-
-        // 2 covered days × (2 batch meals on day0=V1, 1 batch meal on day1=V2) × 2 profiles = 6 portions.
-        #expect(plan.containerPortions.count == 6)
-        // Husband's portion of a weighed ingredient is 1.4× hers exactly.
-        let herTaco = try #require(plan.containerPortions.first { $0.profileID == "her" && $0.mealID == "v1-m4" })
-        let himTaco = try #require(plan.containerPortions.first { $0.profileID == "him" && $0.mealID == "v1-m4" })
-        let herBeef = try #require(herTaco.lines.first { $0.ingredientID == "beef-mince-10" })
-        let himBeef = try #require(himTaco.lines.first { $0.ingredientID == "beef-mince-10" })
-        expectClose(himBeef.baseRawGrams, herBeef.baseRawGrams * 1.4, 1e-6)
-    }
-
-    @Test func husbandPieceItemsAreNotScaledInPortions() throws {
-        // v2-m3 (protein pudding) isn't batch-safe, so use a batch meal instead:
-        // none of the current batch-safe meals contain piece items, so verify via
-        // the portioner directly (already covered in VariantTests), and instead
-        // confirm the builder just delegates to it faithfully for a weighed item.
-        let (builder, week) = try makeBuilder()
-        let sunday = try #require(week.cookSessions.first { $0.id == "sun-prep" })
-        let plan = builder.plan(for: sunday, week: week, profiles: [her, husband])
-        for portion in plan.containerPortions {
-            for line in portion.lines { #expect(line.baseRawGrams > 0) }
+    @Test func containerPortionsArePositive() throws {
+        for day in 0...6 {
+            for portion in try plan(day).containerPortions {
+                for line in portion.lines { #expect(line.baseRawGrams > 0) }
+            }
         }
     }
 }

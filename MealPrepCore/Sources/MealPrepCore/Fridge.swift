@@ -4,16 +4,23 @@ import Foundation
 /// raw grams (piece items store their gram-equivalent; the UI converts for
 /// display). `addedDate` resets whenever the item is restocked — the app
 /// doesn't track FIFO batches, just "how fresh is what I have."
+public enum StorageLocation: String, Codable, CaseIterable, Sendable {
+    case fridge, freezer
+}
+
 public struct FridgeItem: Identifiable, Equatable, Sendable {
     public var id: String { ingredientID }
     public let ingredientID: String
     public let quantityGrams: Double
     public let addedDate: Date
+    public let location: StorageLocation
 
-    public init(ingredientID: String, quantityGrams: Double, addedDate: Date) {
+    public init(ingredientID: String, quantityGrams: Double, addedDate: Date,
+                location: StorageLocation = .fridge) {
         self.ingredientID = ingredientID
         self.quantityGrams = quantityGrams
         self.addedDate = addedDate
+        self.location = location
     }
 }
 
@@ -22,6 +29,9 @@ public struct FridgeItem: Identifiable, Equatable, Sendable {
 /// older than 2 days are flagged "do not eat" and excluded from planning.
 public enum FridgeExpiry {
     public static let maxAgeDays = 2
+    /// Frozen food is exempt from the 2-day rule; ~3 months is the suggested
+    /// freezer limit.
+    public static let freezerMaxAgeDays = 90
 
     public static func ageInDays(addedDate: Date, asOf: Date = Date(), calendar: Calendar = .current) -> Int {
         let from = calendar.startOfDay(for: addedDate)
@@ -40,8 +50,17 @@ public enum FridgeExpiry {
     /// never expire in this model.
     public static func isExpired(item: FridgeItem, ingredient: Ingredient, asOf: Date = Date(),
                                  calendar: Calendar = .current) -> Bool {
+        let age = ageInDays(addedDate: item.addedDate, asOf: asOf, calendar: calendar)
+        if item.location == .freezer { return age > freezerMaxAgeDays }
         guard ingredient.isPerishableProtein else { return false }
-        return ageInDays(addedDate: item.addedDate, asOf: asOf, calendar: calendar) > maxAgeDays
+        return age > maxAgeDays
+    }
+
+    /// Cooked food: 2 days in the fridge (her rule too), ~3 months frozen.
+    public static func isCookedFoodExpired(storedOn date: Date, location: StorageLocation,
+                                           asOf: Date = Date(), calendar: Calendar = .current) -> Bool {
+        let age = ageInDays(addedDate: date, asOf: asOf, calendar: calendar)
+        return age > (location == .freezer ? freezerMaxAgeDays : maxAgeDays)
     }
 }
 

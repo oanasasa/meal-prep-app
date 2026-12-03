@@ -111,6 +111,9 @@
   { "id": "beetroot", "name": "Beetroot", "section": "produce", "group": "vegetable", "per100g": { "kcal": 43, "protein": 1.6, "carbs": 10, "fat": 0.2 } },
 
   { "id": "banana", "name": "Banana", "section": "produce", "group": "fruit", "per100g": { "kcal": 89, "protein": 1.1, "carbs": 23, "fat": 0.3 }, "unit": "piece", "gramsPerPiece": 118 },
+  { "id": "mandarin", "name": "Mandarin / clementine", "section": "produce", "group": "fruit", "per100g": { "kcal": 53, "protein": 0.8, "carbs": 13.3, "fat": 0.3 }, "unit": "piece", "gramsPerPiece": 75 },
+  { "id": "pomegranate-arils", "name": "Pomegranate seeds", "section": "produce", "group": "fruit", "per100g": { "kcal": 83, "protein": 1.7, "carbs": 18.7, "fat": 1.2 } },
+  { "id": "persimmon", "name": "Persimmon (kaki)", "section": "produce", "group": "fruit", "per100g": { "kcal": 70, "protein": 0.6, "carbs": 18.6, "fat": 0.2 }, "unit": "piece", "gramsPerPiece": 170 },
   { "id": "apple", "name": "Apple", "section": "produce", "group": "fruit", "per100g": { "kcal": 52, "protein": 0.3, "carbs": 14, "fat": 0.2 }, "unit": "piece", "gramsPerPiece": 182 },
   { "id": "blueberries", "name": "Blueberries", "section": "produce", "group": "fruit", "per100g": { "kcal": 57, "protein": 0.7, "carbs": 14, "fat": 0.3 } },
   { "id": "strawberries", "name": "Strawberries", "section": "produce", "group": "fruit", "per100g": { "kcal": 32, "protein": 0.7, "carbs": 7.7, "fat": 0.3 } },
@@ -149,5 +152,10 @@
   { "id": "ground-turkey", "name": "Ground turkey", "section": "meatAndSeafood", "group": "leanProtein", "per100g": { "kcal": 150, "protein": 19, "carbs": 0, "fat": 8 }, "cookedYieldFactor": 0.75, "isPerishableProtein": true },
   { "id": "lean-beef-steak", "name": "Lean beef steak, 10% fat", "section": "meatAndSeafood", "group": "redMeat", "per100g": { "kcal": 170, "protein": 21, "carbs": 0, "fat": 9.5 }, "cookedYieldFactor": 0.72, "isPerishableProtein": true },
   { "id": "mixed-berries", "name": "Mixed berries (frozen)", "section": "frozen", "group": "fruit", "per100g": { "kcal": 45, "protein": 1, "carbs": 9.5, "fat": 0.3 } },
-  { "id": "cinnamon", "name": "Cinnamon", "section": "pantry", "group": "condiment", "per100g": { "kcal": 247, "protein": 4, "carbs": 80, "fat": 1.2 } }
+  { "id": "cinnamon", "name": "Cinnamon", "section": "pantry", "group": "condiment", "per100g": { "kcal": 247, "protein": 4, "carbs": 80, "fat": 1.2 } },
+  { "id": "tortilla-small", "name": "Small tortilla (mini wrap)", "section": "grainsAndBakery", "group": "starchyCarb", "per100g": { "kcal": 297, "protein": 8, "carbs": 50, "fat": 7 }, "unit": "piece", "gramsPerPiece": 25 },
+  { "id": "cottage-cheese-light", "name": "Cottage cheese 1–2% fat", "section": "dairyAndEggs", "group": "dairyProtein", "per100g": { "kcal": 78, "protein": 11.5, "carbs": 3, "fat": 2 }, "isPerishableProtein": true },
+  { "id": "fresh-veg-mix", "name": "Fresh veg (cucumber, pepper, tomato)", "section": "produce", "group": "vegetable", "per100g": { "kcal": 20, "protein": 0.9, "carbs": 3.8, "fat": 0.2 } },
+  { "id": "onion-powder", "name": "Onion powder", "section": "pantry", "group": "condiment", "per100g": { "kcal": 341, "protein": 10, "carbs": 79, "fat": 1 } },
+  { "id": "frozen-diced-onion", "name": "Frozen diced onion", "section": "frozen", "group": "condiment", "per100g": { "kcal": 40, "protein": 1.1, "carbs": 9, "fat": 0.1 } }
 ]

@@ -19,6 +19,9 @@ final class AppModel {
     private(set) var portioner: VariantPortioner
     private(set) var planner: VariantRotationPlanner
     private(set) var cookPlanBuilder: CookPlanBuilder
+    /// Each variant's ORIGINAL trainer day total — its macro target (change
+    /// brief: don't force a global daily target onto the trainer's grams).
+    private(set) var variantBaselines: [String: MacroVector] = [:]
     let loadError: String?
 
     init() {
@@ -71,6 +74,9 @@ final class AppModel {
 
         self.database = db
         self.variants = vars
+        self.variantBaselines = Dictionary(
+            variantEntities.compactMap { e in e.baseline.map { (e.variantID, $0) } },
+            uniquingKeysWith: { a, _ in a })
         (self.calculator, self.engine, self.generator, self.portioner,
          self.planner, self.cookPlanBuilder) = Self.buildEngines(database: db, library: library, variants: vars)
     }
@@ -89,19 +95,33 @@ final class AppModel {
     // MARK: - Variant plan (the trainer's actual "Oana 1900" plan)
 
     func variantWeek(for plan: TrainerPlanEntity) -> VariantWeek? {
-        try? planner.plan(gymThursday: plan.gymThursday,
-                          weekStartMonday: Self.currentMonday(),
-                          startIndex: plan.planSeed)
+        try? planner.plan(weekStart: Self.currentWeekStart(), startIndex: plan.planSeed)
     }
 
     func todaysVariantDay(for plan: TrainerPlanEntity) -> VariantDay? {
         variantWeek(for: plan)?.day(Self.todayOffset())
     }
 
+    /// The target a variant's day is judged against: its original trainer
+    /// total, falling back to the current total for brand-new variants.
+    func target(forVariant id: String) -> MacroVector? {
+        if let b = variantBaselines[id] { return b }
+        guard let v = variants.variant(id: id) else { return nil }
+        return try? portioner.dayMacros(for: v)
+    }
+
+    /// True when edits/substitutions moved this variant > ±5% kcal or protein
+    /// from the trainer's original total.
+    func isDrifted(variantID: String, current: MacroVector) -> Bool {
+        guard let b = variantBaselines[variantID] else { return false }
+        return VariantDrift.isDrifted(original: b, current: current)
+    }
+
     func recipe(_ id: String) -> Recipe? { library.recipe(id: id) }
     func ingredient(_ id: String) -> Ingredient? { database.ingredient(id: id) }
 
-    func profiles(for plan: TrainerPlanEntity) -> [Profile] { [plan.herProfile, plan.husbandProfile] }
+    /// Just her — portions for anyone else are worked out by hand when needed.
+    func profiles(for plan: TrainerPlanEntity) -> [Profile] { [plan.herProfile] }
 
     /// Cook Mode's merged plan for a specific session in this week.
     func cookPlan(sessionID: String, week: VariantWeek, plan: TrainerPlanEntity) -> CookPlan? {
@@ -148,16 +168,21 @@ final class AppModel {
         VariantFallback.suggestAlternative(to: variantID, among: variants.all, fridge: fridge)
     }
 
-    // MARK: - Calendar helpers (Monday = 0 … Sunday = 6)
+    // MARK: - Calendar helpers (Sunday = 0 … Saturday = 6)
 
     static func todayOffset(_ date: Date = Date(), calendar: Calendar = .current) -> Int {
-        // Calendar weekday: 1 = Sunday … 7 = Saturday. Map to Monday-based.
-        let weekday = calendar.component(.weekday, from: date)
-        return (weekday + 5) % 7
+        // Calendar weekday: 1 = Sunday … 7 = Saturday.
+        calendar.component(.weekday, from: date) - 1
     }
 
-    static func currentMonday(_ date: Date = Date(), calendar: Calendar = .current) -> Date {
+    /// The Sunday the current plan week started on.
+    static func currentWeekStart(_ date: Date = Date(), calendar: Calendar = .current) -> Date {
         let start = calendar.startOfDay(for: date)
         return calendar.date(byAdding: .day, value: -todayOffset(date, calendar: calendar), to: start) ?? start
+    }
+
+    /// Concrete date of a day in the current week.
+    static func date(forOffset offset: Int, calendar: Calendar = .current) -> Date {
+        CookScheduler.date(forOffset: offset, weekStart: currentWeekStart(calendar: calendar), calendar: calendar)
     }
 }

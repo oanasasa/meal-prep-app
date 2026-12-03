@@ -30,27 +30,57 @@ struct VariantTests {
         }
     }
 
-    @Test func batchSafeTaggingMatchesTrainerRule() throws {
-        // Rule 5: exactly these meals are batch-safe.
-        let expected: Set<String> = ["v1-m2", "v1-m4", "v2-m4", "v3-m2", "v3-m4", "v4-m2", "v4-m4"]
-        let actual = Set(try variants().all.flatMap(\.meals).filter(\.batchSafe).map(\.id))
-        #expect(actual == expected)
-        // Breakfasts and assembly snacks/wraps are fresh-only.
-        let fresh = Set(try variants().all.flatMap(\.meals).filter(\.freshOnly).map(\.id))
-        #expect(fresh.contains("v1-m1"))   // breakfast
-        #expect(fresh.contains("v2-m2"))   // wraps
-        #expect(fresh.contains("v2-m3"))   // pudding snack
+    @Test func productionFlagsMatchHerRoutine() throws {
+        let meals = try variants().all.flatMap(\.meals)
+        // Every lunch is batch-cooked (and freezable); dinners are cooked nightly.
+        #expect(Set(meals.filter(\.freezerSafe).map(\.id)) == ["v1-m2", "v2-m2", "v3-m1", "v3-m2", "v4-m2"])
+        #expect(meals.filter { $0.mealType == .dinner }.allSatisfy { $0.batchSafe && !$0.freezerSafe })
+        // Snacks and (non-freezer) breakfasts are fresh-only.
+        #expect(meals.filter { $0.mealType == .snack }.allSatisfy { $0.freshOnly })
+        #expect(Set(meals.filter(\.freshOnly).map(\.id)) == ["v1-m1", "v1-m3", "v2-m1", "v2-m3", "v3-m3", "v4-m1", "v4-m3"])
+        // Never both batchSafe and freshOnly; every cooked meal has steps.
+        for m in meals {
+            #expect(!(m.batchSafe && m.freshOnly), "\(m.id)")
+            if m.batchSafe || m.freezerSafe { #expect(!m.cookSteps.isEmpty, "\(m.id) has no cook steps") }
+        }
     }
 
-    @Test func variantDailyTotalsAreNearTrainerEstimates() throws {
-        // With the trainer's own ingredient values, each day should land close to
-        // the document's stated totals (which the app recalculates from the DB).
-        let stated: [String: Double] = ["V1": 2260, "V2": 2010, "V3": 2170, "V4": 2060]
+    @Test func noRiceAndNoFreshChoppedOnionInThePlan() throws {
+        let database = try db()
+        for m in try variants().all.flatMap(\.meals) {
+            for line in m.lines + m.alternatives.flatMap(\.lines) {
+                let ing = try #require(database.ingredient(id: line.ingredientID))
+                #expect(!FoodPreferences.isRice(ing), "\(m.id) uses rice")
+                #expect(!["onion", "red-onion"].contains(line.ingredientID), "\(m.id) uses fresh onion")
+            }
+            for step in m.cookSteps {
+                let text = step.text.lowercased()
+                if text.contains("onion") {
+                    #expect(text.contains("frozen diced onion") || text.contains("onion powder"), "\(m.id): \(step.text)")
+                }
+            }
+        }
+    }
+
+    @Test func approvedAlternativesAreStored() throws {
+        let lib = try variants()
+        let v1b = try #require(lib.variant(id: "V1")?.meals.first { $0.id == "v1-m1" })
+        let eggs = try #require(v1b.alternatives.first)
+        #expect(eggs.lines.first { $0.ingredientID == "egg-whole" }?.baseRawGrams == 250)
+        let v2d = try #require(lib.variant(id: "V2")?.meals.first { $0.id == "v2-m4" })
+        let engine = SubstitutionEngine(database: try db())
+        let alts = engine.approvedAlternatives(forMissing: "potato", in: v2d)
+        #expect(alts.first?.lines.first { $0.ingredientID == "pasta-dry" }?.baseRawGrams == 50)
+    }
+
+    @Test func variantDailyTotalsMatchTheTrainerPlan() throws {
+        // The trainer's grams with the DB's values (printed in the change notes).
+        let stated: [String: Double] = ["V1": 1718, "V2": 1672, "V3": 1870, "V4": 1811]
         let p = try portioner()
         for v in try variants().all {
             let kcal = try p.dayMacros(for: v).kcal
             let target = stated[v.id]!
-            #expect(abs(kcal - target) / target <= 0.10,
+            #expect(abs(kcal - target) / target <= 0.01,
                     "\(v.id) daily \(kcal) kcal vs stated \(target)")
         }
     }
@@ -58,7 +88,7 @@ struct VariantTests {
     @Test func husbandMultiplierSkipsPieceItems() throws {
         let p = try portioner()
         let v2 = try #require(try variants().variant(id: "V2"))
-        // v2-m3 is protein pudding (piece) + apple (piece) — husband eats the same.
+        // v2-m3 is protein pudding (piece) + pear (piece) — husband eats the same.
         let pudding = try #require(v2.meals.first { $0.id == "v2-m3" })
         let her = try p.macros(for: pudding, multiplier: 1.0)
         let him = try p.macros(for: pudding, multiplier: 1.4)

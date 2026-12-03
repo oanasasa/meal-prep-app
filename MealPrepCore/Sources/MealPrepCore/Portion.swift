@@ -10,13 +10,22 @@ public struct Profile: Codable, Identifiable, Equatable, Sendable {
     public let dailyTarget: MacroVector
     /// Uniform scaling applied to her base recipe grams. 1.0 for her.
     public let portionMultiplier: Double
+    /// Which meals this person eats from the plan. Her: everything. Partner:
+    /// dinner only by default (he cooks his own lunch; snacks are hers), plus
+    /// breakfast when the user turns that on. Cook Mode and the grocery list
+    /// only portion a meal for the profiles that eat it.
+    public let mealTypes: Set<MealType>
 
-    public init(id: String, name: String, dailyTarget: MacroVector, portionMultiplier: Double = 1.0) {
+    public init(id: String, name: String, dailyTarget: MacroVector, portionMultiplier: Double = 1.0,
+                mealTypes: Set<MealType> = Set(MealType.allCases)) {
         self.id = id
         self.name = name
         self.dailyTarget = dailyTarget
         self.portionMultiplier = portionMultiplier
+        self.mealTypes = mealTypes
     }
+
+    public func eats(_ type: MealType) -> Bool { mealTypes.contains(type) }
 }
 
 /// One line of a recipe: an ingredient reference plus the base (her) RAW grams.

@@ -70,7 +70,7 @@ public struct WeeklyPlanGenerator {
                          weekStartMonday: Date = Date(),
                          seed: UInt64 = 42) throws -> WeekPlan {
         var rng = SeededGenerator(seed: seed)
-        let sessions = CookScheduler.sessions(gymThursday: gymThursday)
+        let sessions = CookScheduler.legacySessions(gymThursday: gymThursday)
 
         // Cache base macros per recipe.
         var baseMacros: [String: MacroVector] = [:]
@@ -100,7 +100,7 @@ public struct WeeklyPlanGenerator {
                 let scale = scaleFactor(base: base, target: target)
                 let her = base * scale
                 let sessionID = mealType.isBatchCooked && !isTiredDay
-                    ? sessions.first { $0.coversDayOffsets.contains(day) }?.id
+                    ? sessions.first { $0.prepDayOffsets.contains(day) }?.id
                     : nil
 
                 meals.append(PlannedMeal(

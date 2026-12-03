@@ -88,15 +88,19 @@ public struct SubstitutionEngine {
     /// Which macros must be within tolerance for `withinTolerance` to be true.
     /// Trainer cares hardest about kcal + protein; carbs/fat are shown but soft.
     public var enforced: Set<MacroField>
+    /// Ingredients never offered as a substitute (her hard dislikes, e.g. rice).
+    public var neverSuggest: Set<String>
 
     public init(database: IngredientDatabase,
                 weights: MacroWeights = .default,
                 tolerance: Double = 0.05,
-                enforced: Set<MacroField> = [.kcal, .protein]) {
+                enforced: Set<MacroField> = [.kcal, .protein],
+                neverSuggest: Set<String>? = nil) {
         self.database = database
         self.weights = weights
         self.tolerance = tolerance
         self.enforced = enforced
+        self.neverSuggest = neverSuggest ?? FoodPreferences.neverSuggestIDs(in: database)
     }
 
     // MARK: - The 1-D solver (pure, deterministic, directly unit-tested)
@@ -172,11 +176,11 @@ public struct SubstitutionEngine {
         if let candidates {
             // Explicit pool ("from my fridge"): still exclude the missing item
             // itself and any ultra-processed entries.
-            pool = candidates.filter { $0.id != missingID && $0.isWholeFood }
+            pool = candidates.filter { $0.id != missingID && $0.isWholeFood && !neverSuggest.contains($0.id) }
         } else {
             // Same functional group, whole-food, excluding the missing item.
             pool = database.ingredients(in: missing.group)
-                .filter { $0.id != missingID && $0.isWholeFood }
+                .filter { $0.id != missingID && $0.isWholeFood && !neverSuggest.contains($0.id) }
         }
 
         let offers = pool.map { candidate -> SubstitutionSuggestion in
@@ -205,5 +209,49 @@ public struct SubstitutionEngine {
             }
             .prefix(limit)
             .map { $0 }
+    }
+}
+
+// MARK: - Her food preferences
+
+/// Hard constraints from the real user: no rice, no apples or kiwi, no ground
+/// turkey, no egg whites on their own (she doesn't cook omelettes, so leftover
+/// whites go to waste). None of these is ever suggested as a substitute (they
+/// can still appear if she adds them herself).
+public enum FoodPreferences {
+    public static let dislikedIDs: Set<String> = ["apple", "kiwi", "ground-turkey", "turkey-mince-lean", "egg-white"]
+
+    public static func isRice(_ ingredient: Ingredient) -> Bool {
+        let name = ingredient.name.lowercased()
+        let id = ingredient.id.lowercased()
+        return ingredient.group == .starchyCarb && (id.contains("rice") || name.contains("rice"))
+    }
+
+    public static func neverSuggestIDs(in database: IngredientDatabase) -> Set<String> {
+        Set(database.all.filter(isRice).map(\.id)).union(dislikedIDs)
+    }
+}
+
+public extension SubstitutionEngine {
+    /// Trainer-approved alternatives for a meal that don't use the missing
+    /// ingredient — offered before computed suggestions (e.g. pasta 50 g
+    /// instead of potatoes in V2's dinner).
+    func approvedAlternatives(forMissing missingID: String, in meal: MealTemplate) -> [MealAlternative] {
+        meal.alternatives.filter { alt in !alt.lines.contains { $0.ingredientID == missingID } }
+    }
+}
+
+// MARK: - Drift from the trainer's original variant
+
+/// Each variant's own computed day total (as the trainer wrote it) is its
+/// target. Only warn when edits/substitutions move kcal or protein more than
+/// ±5% away from that original total.
+public enum VariantDrift {
+    public static let tolerance = 0.05
+
+    public static func isDrifted(original: MacroVector, current: MacroVector) -> Bool {
+        guard original.kcal > 0 else { return false }
+        return !MacroDelta(target: original, actual: current)
+            .isWithinTolerance(tolerance, enforcing: [.kcal, .protein])
     }
 }

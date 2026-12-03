@@ -2,80 +2,61 @@ import Foundation
 import UserNotifications
 import MealPrepCore
 
-/// Schedules the meal-plan notifications: grocery-ready, cook-session reminders
-/// (deep-linking to Cook Mode), morning meal summaries, and evening-before
-/// nudges. Mirrors ReminderScheduler's approach — pure MealPrepCore functions
-/// compute the content; this just turns it into weekly-repeating local
-/// notifications and only ever touches its own "meal-" prefixed identifiers.
+/// Schedules the meal-plan notifications: the weekly shopping list, a daily
+/// "time to cook" reminder (deep-linking to that day's Cook Mode), morning
+/// meal summaries and the daily snack reminder. Pure MealPrepCore functions
+/// compute the content; this turns it into weekly-repeating local
+/// notifications and only ever touches its own "meal-" identifiers.
 enum MealNotificationScheduler {
 
-    // Fixed defaults matching the spec text; only the *time* is user-adjustable
-    // for now (via TrainerPlanEntity), not which day each fires on.
-    private static let groceryDayOffset = 5   // Saturday
-    private static let sessionTimes: [String: TimeOfDay] = [
-        "sun-prep": TimeOfDay(14, 0),   // Sunday afternoon
-        "tue": TimeOfDay(19, 30),       // Tuesday ~7:30 PM
-        "thu": TimeOfDay(19, 0),
-        "fri": TimeOfDay(19, 0)
-    ]
+    /// Shopping happens once a week, the day before the Sunday prep.
+    static let shoppingDayOffset = 6   // Saturday
 
     static func reschedule(model: AppModel, plan: TrainerPlanEntity) async {
         guard let week = model.variantWeek(for: plan) else { return }
         let center = UNUserNotificationCenter.current()
+        // Clears this scheduler's old reminders too (thaw, pre-gym, nudges).
+        await removePending(prefix: "meal-", center: center)
 
-        var ownIDs = ["meal-grocery"]
-        ownIDs += (0...6).map { "meal-morning-\($0)" }
-        ownIDs += week.cookSessions.map { "meal-cook-\($0.id)" }
-        ownIDs += (0...6).map { "meal-nudge-\($0)" }
-        center.removePendingNotificationRequests(withIdentifiers: ownIDs)
-
-        let profiles = [plan.herProfile, plan.husbandProfile]
-
-        // Grocery list ready.
-        let groceryCount = GroceryListBuilder.build(for: week, profiles: profiles,
-                                                     portioner: model.portioner, database: model.database).count
+        // Weekly shopping list.
+        let itemCount = model.groceryItems(for: plan).count
         var groceryDC = DateComponents(hour: plan.groceryHour, minute: plan.groceryMinute)
-        groceryDC.weekday = weekday(fromMondayOffset: groceryDayOffset)
-        ReminderScheduler.add(id: "meal-grocery", title: "Grocery list ready",
-                             body: NotificationPlanBuilder.groceryNotificationBody(itemCount: groceryCount),
+        groceryDC.weekday = weekday(fromOffset: shoppingDayOffset)
+        ReminderScheduler.add(id: "meal-grocery", title: "Shopping list ready",
+                             body: NotificationPlanBuilder.groceryNotificationBody(itemCount: itemCount),
                              dateComponents: groceryDC, center: center, userInfo: ["route": "grocery"])
 
         // Morning meal summary, every day.
         for summary in NotificationPlanBuilder.morningSummaries(for: week) {
             var dc = DateComponents(hour: plan.morningSummaryHour, minute: plan.morningSummaryMinute)
-            dc.weekday = weekday(fromMondayOffset: summary.dayOffset)
+            dc.weekday = weekday(fromOffset: summary.dayOffset)
             ReminderScheduler.add(id: "meal-morning-\(summary.dayOffset)", title: summary.title,
                                  body: summary.body, dateComponents: dc, center: center)
         }
 
-        // Cook-session reminders, deep-linking to Cook Mode.
+        // Daily cooking reminder → that day's Cook Mode.
         for reminder in NotificationPlanBuilder.cookSessionReminders(for: week) {
-            let t = sessionTimes[reminder.session.id] ?? TimeOfDay(18, 0)
-            var dc = DateComponents(hour: t.hour, minute: t.minute)
-            dc.weekday = weekday(fromMondayOffset: reminder.session.cookDayOffset)
+            var dc = DateComponents(hour: plan.cookHour, minute: plan.cookMinute)
+            dc.weekday = weekday(fromOffset: reminder.session.cookDayOffset)
             ReminderScheduler.add(id: "meal-cook-\(reminder.session.id)", title: reminder.title,
                                  body: reminder.body, dateComponents: dc, center: center,
                                  userInfo: ["route": "cookMode", "sessionID": reminder.session.id])
         }
 
-        // Evening-before nudges (also deep-link to Cook Mode for that session).
-        for nudge in NotificationPlanBuilder.eveningNudges(for: week) {
-            var dc = DateComponents(hour: plan.eveningNudgeHour, minute: plan.eveningNudgeMinute)
-            dc.weekday = weekday(fromMondayOffset: nudge.nudgeDayOffset)
-            let dayName = CookScheduler.weekdayName(forOffset: nudge.forDayOffset)
-            ReminderScheduler.add(id: "meal-nudge-\(nudge.forDayOffset)", title: "Cooked yet?",
-                                 body: "Tomorrow (\(dayName))'s food — have you batch-cooked it?",
-                                 dateComponents: dc, center: center,
-                                 userInfo: ["route": "cookMode", "sessionID": nudge.sessionID])
+        // Daily snack: eat the planned snack instead of sweets.
+        if plan.preGymSnackEnabled {
+            for r in NotificationPlanBuilder.snackReminders(for: week) {
+                var dc = DateComponents(hour: plan.snackHour, minute: plan.snackMinute)
+                dc.weekday = weekday(fromOffset: r.dayOffset)
+                ReminderScheduler.add(id: "meal-snack-\(r.dayOffset)", title: r.title,
+                                     body: r.body, dateComponents: dc, center: center)
+            }
         }
     }
 
-    /// Local notifications can't re-check server state, so cancel the specific
-    /// evening nudges tied to a session the moment it's marked cooked.
-    static func cancelNudges(for sessionID: String, week: VariantWeek) {
-        let ids = NotificationPlanBuilder.eveningNudges(for: week)
-            .filter { $0.sessionID == sessionID }
-            .map { "meal-nudge-\($0.forDayOffset)" }
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+    /// Once today's cooking is marked done, drop this week's remaining
+    /// reminder for it (it repeats again next week).
+    static func cancelCookReminder(for sessionID: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["meal-cook-\(sessionID)"])
     }
 }

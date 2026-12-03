@@ -113,3 +113,44 @@ struct DayTotalBanner: View {
         .background(tier.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
     }
 }
+
+extension Fmt {
+    /// "3 pc" for piece foods (eggs, tortillas, fruit), "250 ml", or "450 g".
+    static func amount(_ grams: Double, ingredient: Ingredient?) -> String {
+        if let ingredient, ingredient.unit == .piece, let per = ingredient.gramsPerPiece, per > 0 {
+            return "\(Int((grams / per).rounded(.up))) pc"
+        }
+        if ingredient?.unit == .milliliter { return "\(g(grams)) ml" }
+        if grams >= 1000 { return String(format: "%.1f kg", grams / 1000) }
+        return "\(g(grams)) g"
+    }
+}
+
+extension StoreSection {
+    var displayName: String {
+        switch self {
+        case .produce: return "Fruit & veg"
+        case .meatAndSeafood: return "Meat & fish"
+        case .dairyAndEggs: return "Dairy & eggs"
+        case .grainsAndBakery: return "Pasta, grains & bread"
+        case .pantry: return "Pantry & spices"
+        case .frozen: return "Frozen"
+        case .nutsAndSeeds: return "Nuts & seeds"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .produce: return "carrot.fill"
+        case .meatAndSeafood: return "fish.fill"
+        case .dairyAndEggs: return "cup.and.saucer.fill"
+        case .grainsAndBakery: return "birthday.cake.fill"
+        case .pantry: return "cabinet.fill"
+        case .frozen: return "snowflake"
+        case .nutsAndSeeds: return "leaf.fill"
+        }
+    }
+
+    /// Where it goes when you put the shopping away.
+    var storage: StorageLocation { self == .frozen ? .freezer : .fridge }
+}

@@ -57,3 +57,23 @@ struct FridgeTests {
         #expect(freshIDs == ["chicken-breast", "white-rice-dry"])
     }
 }
+
+@Suite("Freezer storage")
+struct FreezerTests {
+    @Test func frozenFoodIsExemptFromTheTwoDayRule() throws {
+        let db = try IngredientDatabase.loadBundled()
+        let chicken = try #require(db.ingredient(id: "chicken-breast"))
+        let frozen = FridgeItem(ingredientID: "chicken-breast", quantityGrams: 300,
+                                addedDate: FridgeExpiry.daysAgo(30), location: .freezer)
+        #expect(!FridgeExpiry.isExpired(item: frozen, ingredient: chicken))
+        let old = FridgeItem(ingredientID: "chicken-breast", quantityGrams: 300,
+                             addedDate: FridgeExpiry.daysAgo(91), location: .freezer)
+        #expect(FridgeExpiry.isExpired(item: old, ingredient: chicken))
+    }
+
+    @Test func cookedFoodKeepsTwoDaysInTheFridgeThreeMonthsFrozen() {
+        #expect(FridgeExpiry.isCookedFoodExpired(storedOn: FridgeExpiry.daysAgo(3), location: .fridge))
+        #expect(!FridgeExpiry.isCookedFoodExpired(storedOn: FridgeExpiry.daysAgo(2), location: .fridge))
+        #expect(!FridgeExpiry.isCookedFoodExpired(storedOn: FridgeExpiry.daysAgo(60), location: .freezer))
+    }
+}

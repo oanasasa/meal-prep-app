@@ -4,12 +4,12 @@ import Testing
 @Suite("Notification plan builder")
 struct NotificationPlanTests {
 
-    func makeWeek(gymThursday: Bool = false) throws -> VariantWeek {
+    func makeWeek() throws -> VariantWeek {
         let db = try IngredientDatabase.loadBundled()
         let lib = try VariantLibrary.loadBundled()
         let port = VariantPortioner(calculator: PortionCalculator(database: db))
         let planner = VariantRotationPlanner(library: lib, portioner: port)
-        return try planner.plan(gymThursday: gymThursday, startIndex: 0)
+        return try planner.plan(startIndex: 0)
     }
 
     @Test func oneMorningSummaryPerDayMentioningLunchAndDinner() throws {
@@ -21,39 +21,23 @@ struct NotificationPlanTests {
         #expect(monday.body.contains("kcal"))
     }
 
-    @Test func tiredDaySummaryStillProducedButHasNoBatchMeals() throws {
-        let summaries = NotificationPlanBuilder.morningSummaries(for: try makeWeek())
-        let sunday = try #require(summaries.first { $0.dayOffset == CookScheduler.tiredDayOffset })
-        // Sunday still has lunch/dinner meals (just not batch-cooked), so the
-        // summary should still be non-empty and mention them.
-        #expect(!sunday.body.isEmpty)
-    }
-
-    @Test func oneCookSessionReminderPerSessionWithDeepLinkID() throws {
+    @Test func oneCookReminderPerDayWithDeepLinkID() throws {
         let week = try makeWeek()
         let reminders = NotificationPlanBuilder.cookSessionReminders(for: week)
-        #expect(reminders.count == 3)
+        #expect(reminders.count == 7)   // dinner every night
         #expect(Set(reminders.map(\.id)) == Set(week.cookSessions.map(\.id)))
         for r in reminders { #expect(r.body.contains("Cook Mode")) }
+        #expect(reminders.allSatisfy { $0.title == "Cook tonight" })
+        let monday = try #require(reminders.first { $0.id == "day-1" })
+        #expect(monday.body.contains("Turkey with potatoes"))
+        #expect(monday.body.contains("Tuesday's breakfast, lunch & snack"))
     }
 
-    @Test func eveningNudgeExistsForEveryBatchCookedDayNotTheTiredDay() throws {
-        let week = try makeWeek()
-        let nudges = NotificationPlanBuilder.eveningNudges(for: week)
-        let nudgedDays = Set(nudges.map(\.forDayOffset))
-        #expect(!nudgedDays.contains(CookScheduler.tiredDayOffset))
-        // Every other day has at least one batch-cooked meal in this plan.
-        #expect(nudgedDays.count == 6)
-        for n in nudges { #expect(n.nudgeDayOffset == n.forDayOffset - 1) }
-    }
-
-    @Test func eveningNudgeCarriesTheRightSessionToCancel() throws {
-        let week = try makeWeek()
-        let nudges = NotificationPlanBuilder.eveningNudges(for: week)
-        let mondayNudge = try #require(nudges.first { $0.forDayOffset == 0 })
-        #expect(mondayNudge.sessionID == "sun-prep")
-        let tuesdayNudge = try #require(nudges.first { $0.forDayOffset == 1 })
-        #expect(tuesdayNudge.sessionID == "sun-prep")
+    @Test func dailySnackReminderPointsAtThatDaysSnack() throws {
+        let reminders = NotificationPlanBuilder.snackReminders(for: try makeWeek())
+        #expect(reminders.count == 7)
+        let sunday = try #require(reminders.first { $0.dayOffset == 0 })
+        #expect(sunday.body.contains("Protein berry yogurt"))   // V4 snack
     }
 
     @Test func groceryBodyIncludesItemCount() {

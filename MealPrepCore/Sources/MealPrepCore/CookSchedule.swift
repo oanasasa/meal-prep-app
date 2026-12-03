@@ -1,64 +1,90 @@
 import Foundation
 
-/// One batch-cooking session in the rolling 2-day rhythm. Day offsets are
-/// relative to the week's Monday (Monday = 0 … Sunday = 6); the Sunday prep
-/// session sits at offset −1 (the Sunday before the week begins).
+/// One evening's cooking. Day offsets are relative to the week's SUNDAY
+/// (Sunday = 0 … Saturday = 6).
+///
+/// Every evening is the same: cook tonight's dinner (eaten the same night) and
+/// prep the NEXT day's breakfast, lunch and snack — so food is never more than
+/// a day old and each session stays short. Saturday evening preps Sunday.
 public struct CookSession: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
-    /// Day the cooking happens, relative to Monday. May be −1 (Sunday before).
+    /// Evening the cooking happens (Sunday = 0 … Saturday = 6).
     public let cookDayOffset: Int
-    /// Day offsets this session cooks food for.
-    public let coversDayOffsets: [Int]
+    /// Days whose breakfast/lunch/snack this evening preps (tomorrow).
+    public let prepDayOffsets: [Int]
 
-    public init(id: String, title: String, cookDayOffset: Int, coversDayOffsets: [Int]) {
+    public var isPrepDay: Bool { !prepDayOffsets.isEmpty }
+    /// Every day this session cooks something for (tonight + tomorrow).
+    public var coversDayOffsets: [Int] {
+        prepDayOffsets.contains(cookDayOffset) ? prepDayOffsets : [cookDayOffset] + prepDayOffsets
+    }
+    /// Soft time budget Cook Mode compares the plan against.
+    public var budgetMinutes: Int { 60 }
+
+    public init(id: String, title: String, cookDayOffset: Int, prepDayOffsets: [Int]) {
         self.id = id
         self.title = title
         self.cookDayOffset = cookDayOffset
-        self.coversDayOffsets = coversDayOffsets
+        self.prepDayOffsets = prepDayOffsets
     }
 }
 
-/// Builds the rolling 2-day cook schedule around her fixed calendar (work 9–5,
-/// gym Mon/Wed/Fri 6 PM, optional Thursday gym). Never more than 2 days per
-/// session; Sunday is the no-cook "tired day".
+/// The daily cook schedule: every evening, tonight's dinner + tomorrow's prep.
 public enum CookScheduler {
 
-    /// Day offsets (Mon…Sat) that are batch-cooked. Sunday (6) is the tired day.
-    public static let cookedDayOffsets: [Int] = [0, 1, 2, 3, 4, 5]
-    public static let tiredDayOffset = 6   // Sunday
+    public static func sessionID(forDayOffset day: Int) -> String { "day-\(day)" }
 
-    /// The three sessions. If she hits Thursday gym, the third session shifts
-    /// from Thursday to Friday (she can't cook right after the 6 PM workout).
-    public static func sessions(gymThursday: Bool) -> [CookSession] {
-        [
-            CookSession(id: "sun-prep", title: "Sunday prep",
-                        cookDayOffset: -1, coversDayOffsets: [0, 1]),     // Mon, Tue
-            CookSession(id: "tue", title: "Tuesday",
-                        cookDayOffset: 1, coversDayOffsets: [2, 3]),      // Wed, Thu
-            gymThursday
-                ? CookSession(id: "fri", title: "Friday",
-                              cookDayOffset: 4, coversDayOffsets: [4, 5]) // Fri, Sat
-                : CookSession(id: "thu", title: "Thursday",
-                              cookDayOffset: 3, coversDayOffsets: [4, 5]) // Fri, Sat
-        ]
+    /// The day after `day`, wrapping Saturday → Sunday.
+    public static func nextDay(after day: Int) -> Int { (day + 1) % 7 }
+
+    /// One session per evening, Sunday first.
+    public static let sessions: [CookSession] = (0...6).map { day in
+        CookSession(id: sessionID(forDayOffset: day),
+                    title: "\(weekdayName(forOffset: day)) evening",
+                    cookDayOffset: day, prepDayOffsets: [nextDay(after: day)])
     }
 
-    /// The session responsible for a given eating day (nil for the tired day).
-    public static func session(forDayOffset day: Int, gymThursday: Bool) -> CookSession? {
-        sessions(gymThursday: gymThursday).first { $0.coversDayOffsets.contains(day) }
+    /// The session cooked on a given day.
+    public static func session(cookedOn day: Int) -> CookSession? {
+        sessions.first { $0.cookDayOffset == day }
     }
 
-    /// Weekday name for a Monday-relative offset (−1 = Sunday … 6 = Sunday).
+    /// The evening session (the night before) that preps a day's breakfast,
+    /// lunch and snack.
+    public static func prepSession(forDayOffset day: Int) -> CookSession? {
+        sessions.first { $0.prepDayOffsets.contains(day) }
+    }
+
+    /// Weekday name for a Sunday-relative offset (0 = Sunday … 6 = Saturday;
+    /// wraps, so −1 = Saturday and 7 = Sunday).
     public static func weekdayName(forOffset offset: Int) -> String {
-        let names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-        let idx = ((offset % 7) + 7) % 7
-        return names[idx]
+        let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+        return names[((offset % 7) + 7) % 7]
     }
 
-    /// Concrete date for an offset given the week's Monday.
-    public static func date(forOffset offset: Int, weekStartMonday: Date,
+    public static func shortWeekdayName(forOffset offset: Int) -> String {
+        String(weekdayName(forOffset: offset).prefix(3))
+    }
+
+    /// Concrete date for an offset given the week's Sunday.
+    public static func date(forOffset offset: Int, weekStart: Date,
                             calendar: Calendar = .current) -> Date {
-        calendar.date(byAdding: .day, value: offset, to: weekStartMonday) ?? weekStartMonday
+        calendar.date(byAdding: .day, value: offset, to: weekStart) ?? weekStart
+    }
+
+    // MARK: - Legacy (recipe-library generator only)
+
+    /// Old Monday-based rolling schedule, still used by `WeeklyPlanGenerator`
+    /// (the generic recipe generator; the app plans from trainer variants).
+    public static let tiredDayOffset = 6
+    public static func legacySessions(gymThursday: Bool) -> [CookSession] {
+        [
+            CookSession(id: "sun-prep", title: "Sunday prep", cookDayOffset: -1, prepDayOffsets: [0, 1]),
+            CookSession(id: "tue", title: "Tuesday", cookDayOffset: 1, prepDayOffsets: [2, 3]),
+            gymThursday
+                ? CookSession(id: "fri", title: "Friday", cookDayOffset: 4, prepDayOffsets: [4, 5])
+                : CookSession(id: "thu", title: "Thursday", cookDayOffset: 3, prepDayOffsets: [4, 5])
+        ]
     }
 }

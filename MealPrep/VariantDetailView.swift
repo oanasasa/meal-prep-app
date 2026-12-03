@@ -20,12 +20,18 @@ struct VariantDetailView: View {
 
     var body: some View {
         List {
-            Section("Day total (Her)") {
+            Section {
                 MacroSummary(macros: dayMacros)
-                let delta = MacroDelta(target: plan.daily, actual: dayMacros)
-                let tier = ToleranceTier(delta)
-                Text("\(Fmt.signed(delta.absolute.kcal)) kcal vs target")
-                    .font(.caption.weight(.semibold)).foregroundStyle(tier.color)
+                if let original = variant.baseline {
+                    let delta = MacroDelta(target: original, actual: dayMacros)
+                    let tier = ToleranceTier(delta)
+                    Text("\(Fmt.signed(delta.absolute.kcal)) kcal · \(Fmt.signed(delta.absolute.protein)) g protein vs the trainer's original")
+                        .font(.caption.weight(.semibold)).foregroundStyle(tier.color)
+                }
+            } header: {
+                Text("Day total (Her)")
+            } footer: {
+                Text("Each variant's own original total is its target. You're only warned if changes move calories or protein more than 5%.")
             }
 
             Section {
@@ -33,6 +39,8 @@ struct VariantDetailView: View {
                     .onSubmit(persistAndReload)
                 Toggle("Active (used in weekly rotation)", isOn: $variant.isActive)
                     .onChange(of: variant.isActive) { _, _ in persistAndReload() }
+                Stepper("Days per week: \(variant.weeklyFrequency)", value: $variant.weeklyFrequency, in: 0...7)
+                    .onChange(of: variant.weeklyFrequency) { _, _ in persistAndReload() }
             }
 
             Section("Meals") {
@@ -43,7 +51,8 @@ struct VariantDetailView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(meal.name).foregroundStyle(.primary)
-                                Text(meal.mealType.displayName).font(.caption).foregroundStyle(.secondary)
+                                Text(meal.mealType.displayName + (meal.mealType == .dinner ? " · cooked nightly" : (meal.batchSafe || meal.freezerSafe) ? " · cooked the evening before" : " · no cooking"))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -100,11 +109,16 @@ struct VariantDetailView: View {
         }
         let newVariant = VariantEntity(variantID: newID, name: "\(variant.name) Copy", isActive: true,
                                        sortOrder: model.variants.count)
+        newVariant.weeklyFrequency = 1
+        if let b = variant.baseline { newVariant.setBaseline(b) }
         newVariant.meals = sortedMeals.enumerated().map { index, meal in
             let copy = MealEntity(mealID: "\(meal.mealID)-\(newID)", name: meal.name, mealTypeRaw: meal.mealTypeRaw,
                                   batchSafe: meal.batchSafe, freshOnly: meal.freshOnly, sortOrder: index)
+            copy.freezerSafe = meal.freezerSafe
+            copy.prepNote = meal.prepNote
             copy.setLines(meal.lines)
             copy.setCookSteps(meal.cookSteps)
+            copy.setAlternatives(meal.alternatives)
             copy.variant = newVariant
             return copy
         }

@@ -27,9 +27,30 @@ public struct CookStep: Codable, Equatable, Sendable {
     }
 }
 
+/// A trainer-approved whole-meal alternative (e.g. "5 hard-boiled eggs & veg"
+/// instead of the cottage-cheese breakfast, or pasta instead of potatoes).
+/// Offered first by the substitution flow, ahead of computed suggestions.
+public struct MealAlternative: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let lines: [RecipeLine]
+
+    public init(id: String, name: String, lines: [RecipeLine]) {
+        self.id = id; self.name = name; self.lines = lines
+    }
+}
+
 /// One meal inside a trainer day-variant. Grams are RAW "Her" weights (the
-/// trainer's rule: all quantities raw unless stated). `batchSafe` meals are
-/// cooked once for two days; `freshOnly` meals are assembled in <10 min.
+/// trainer's rule: all quantities raw unless stated).
+///
+/// Production flags:
+/// - `batchSafe`: cooked ahead in a rolling 2-day session (dinners, cooked
+///   fresh every other evening in a double batch).
+/// - `freezerSafe`: cooked in the weekend freezer session in multi-day
+///   quantities and stored frozen (lunches, freezable breakfasts). Takes
+///   precedence over `batchSafe` for session assignment.
+/// - `freshOnly`: assembled in <10 min (breakfasts, snacks) — part of the
+///   every-2-days prep checklist instead of a cook flow.
 public struct MealTemplate: Codable, Identifiable, Equatable, Sendable {
     public let id: String          // e.g. "v1-m2"
     public let name: String
@@ -37,13 +58,18 @@ public struct MealTemplate: Codable, Identifiable, Equatable, Sendable {
     public let lines: [RecipeLine]
     public let batchSafe: Bool
     public let freshOnly: Bool
+    public let freezerSafe: Bool
     /// Structured, timed steps for Cook Mode. Empty for meals that don't need
     /// a cook flow (fresh-only assembly meals typically skip this).
     public let cookSteps: [CookStep]
+    /// Short practical note shown with the meal ("avocado added fresh").
+    public let prepNote: String?
+    public let alternatives: [MealAlternative]
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, mealType, lines, batchSafe, freshOnly, cookSteps
+        case id, name, mealType, lines, batchSafe, freshOnly, freezerSafe, cookSteps, prepNote, alternatives
     }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -52,13 +78,26 @@ public struct MealTemplate: Codable, Identifiable, Equatable, Sendable {
         lines = try c.decode([RecipeLine].self, forKey: .lines)
         batchSafe = try c.decodeIfPresent(Bool.self, forKey: .batchSafe) ?? false
         freshOnly = try c.decodeIfPresent(Bool.self, forKey: .freshOnly) ?? false
+        freezerSafe = try c.decodeIfPresent(Bool.self, forKey: .freezerSafe) ?? false
         cookSteps = try c.decodeIfPresent([CookStep].self, forKey: .cookSteps) ?? []
+        prepNote = try c.decodeIfPresent(String.self, forKey: .prepNote)
+        alternatives = try c.decodeIfPresent([MealAlternative].self, forKey: .alternatives) ?? []
     }
 
     public init(id: String, name: String, mealType: MealType, lines: [RecipeLine],
-                batchSafe: Bool = false, freshOnly: Bool = false, cookSteps: [CookStep] = []) {
+                batchSafe: Bool = false, freshOnly: Bool = false, freezerSafe: Bool = false,
+                cookSteps: [CookStep] = [], prepNote: String? = nil,
+                alternatives: [MealAlternative] = []) {
         self.id = id; self.name = name; self.mealType = mealType; self.lines = lines
-        self.batchSafe = batchSafe; self.freshOnly = freshOnly; self.cookSteps = cookSteps
+        self.batchSafe = batchSafe; self.freshOnly = freshOnly; self.freezerSafe = freezerSafe
+        self.cookSteps = cookSteps; self.prepNote = prepNote; self.alternatives = alternatives
+    }
+
+    /// Same meal with different lines (used when applying an alternative).
+    public func with(lines newLines: [RecipeLine]) -> MealTemplate {
+        MealTemplate(id: id, name: name, mealType: mealType, lines: newLines, batchSafe: batchSafe,
+                     freshOnly: freshOnly, freezerSafe: freezerSafe, cookSteps: cookSteps,
+                     prepNote: prepNote, alternatives: alternatives)
     }
 }
 
@@ -67,23 +106,31 @@ public struct MealTemplate: Codable, Identifiable, Equatable, Sendable {
 /// variants (trainer rule 2). Retiring a variant sets `isActive = false` rather
 /// than deleting it, so the rotation stops using it while history (and any
 /// already-cooked record referencing it) stays intact.
+///
+/// `weeklyFrequency` is how many days per week the rotation should use this
+/// variant (V4 ×3, V2 ×2, …). 0 behaves like retired for rotation purposes.
 public struct DayVariant: Codable, Identifiable, Equatable, Sendable {
     public let id: String          // "V1"…"V4", or a generated id for user-created ones
     public let name: String
     public let meals: [MealTemplate]
     public let isActive: Bool
+    public let weeklyFrequency: Int
 
-    private enum CodingKeys: String, CodingKey { case id, name, meals, isActive }
+    private enum CodingKeys: String, CodingKey { case id, name, meals, isActive, weeklyFrequency }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         meals = try c.decode([MealTemplate].self, forKey: .meals)
         isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
+        weeklyFrequency = try c.decodeIfPresent(Int.self, forKey: .weeklyFrequency) ?? 1
     }
 
-    public init(id: String, name: String, meals: [MealTemplate], isActive: Bool = true) {
+    public init(id: String, name: String, meals: [MealTemplate], isActive: Bool = true,
+                weeklyFrequency: Int = 1) {
         self.id = id; self.name = name; self.meals = meals; self.isActive = isActive
+        self.weeklyFrequency = weeklyFrequency
     }
 }
 

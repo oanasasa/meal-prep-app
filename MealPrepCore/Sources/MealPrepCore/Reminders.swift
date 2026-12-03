@@ -7,10 +7,9 @@ public struct TimeOfDay: Codable, Equatable, Sendable {
     public init(_ hour: Int, _ minute: Int) { self.hour = hour; self.minute = minute }
 }
 
-/// When a supplement fires. Creatine differs on gym vs rest days.
+/// When a supplement fires (every day, same time).
 public enum ReminderCadence: Equatable, Sendable {
     case daily(TimeOfDay)
-    case gymVsRest(gym: TimeOfDay, rest: TimeOfDay)
 }
 
 public struct SupplementReminder: Identifiable, Equatable, Sendable {
@@ -35,7 +34,7 @@ public enum Reminders {
                            cadence: .daily(TimeOfDay(13, 0))),
         SupplementReminder(id: "creatine", name: "Creatine (micronized)",
                            note: "~5 g with water. Consistency matters more than timing.",
-                           cadence: .gymVsRest(gym: TimeOfDay(18, 45), rest: TimeOfDay(9, 0))),
+                           cadence: .daily(TimeOfDay(9, 0))),
         SupplementReminder(id: "magnesium", name: "Magnesium Bisglycinate",
                            note: "Evening, before bed — supports sleep & recovery.",
                            cadence: .daily(TimeOfDay(21, 30)))
@@ -45,20 +44,10 @@ public enum Reminders {
     public static let hydrationGoalMilliliters = 3000
     public static let hydrationTimes: [TimeOfDay] = [TimeOfDay(10, 0), TimeOfDay(14, 0), TimeOfDay(17, 0)]
 
-    // MARK: Gym days (Monday = 0 … Sunday = 6). Mon/Wed/Fri, + optional Thursday.
-    public static func gymDayOffsets(thursday: Bool) -> [Int] {
-        [0, 2, 4] + (thursday ? [3] : [])
-    }
-
-    /// The time a supplement fires for a given day offset, honouring the
-    /// gym-vs-rest split for creatine.
-    public static func time(for reminder: SupplementReminder,
-                            dayOffset: Int, thursdayGym: Bool) -> TimeOfDay {
+    /// The time a supplement fires.
+    public static func time(for reminder: SupplementReminder) -> TimeOfDay {
         switch reminder.cadence {
-        case .daily(let t):
-            return t
-        case .gymVsRest(let gym, let rest):
-            return gymDayOffsets(thursday: thursdayGym).contains(dayOffset) ? gym : rest
+        case .daily(let t): return t
         }
     }
 }

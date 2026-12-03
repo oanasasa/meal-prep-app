@@ -16,15 +16,12 @@ public struct CookSessionReminderPlan: Identifiable, Equatable, Sendable {
     public let body: String
 }
 
-/// "Have you cooked tomorrow's food yet?" — fires the evening before a
-/// batch-cooked day. `sessionID` is the session that must be marked cooked to
-/// cancel this specific reminder (local notifications can't re-check server
-/// state, so the app cancels it directly when the session is completed).
-public struct EveningNudgePlan: Identifiable, Equatable, Sendable {
-    public var id: String { "nudge-\(forDayOffset)" }
-    public let nudgeDayOffset: Int
-    public let forDayOffset: Int
-    public let sessionID: String
+/// Daily afternoon snack nudge: eat the planned snack instead of sweets.
+public struct SnackReminderPlan: Identifiable, Equatable, Sendable {
+    public var id: String { "snack-\(dayOffset)" }
+    public let dayOffset: Int
+    public let title: String
+    public let body: String
 }
 
 /// Pure computation of what meal-plan notifications a week implies. Actual
@@ -45,21 +42,28 @@ public enum NotificationPlanBuilder {
         }
     }
 
+    /// One reminder per evening: tonight's dinner + tomorrow's prep.
     public static func cookSessionReminders(for week: VariantWeek) -> [CookSessionReminderPlan] {
         week.cookSessions.map { session in
-            let covered = session.coversDayOffsets.map { CookScheduler.weekdayName(forOffset: $0) }.joined(separator: " + ")
-            return CookSessionReminderPlan(session: session,
-                                           title: "Cook session: \(session.title)",
-                                           body: "Batch-cook for \(covered) — tap to start Cook Mode.")
+            let dinner = week.meals(inSession: session.id)
+                .first { $0.meal.mealType == .dinner && $0.dayOffset == session.cookDayOffset }
+            var parts: [String] = []
+            if let dinner { parts.append("Dinner: \(dinner.meal.name)") }
+            if let tomorrow = session.prepDayOffsets.first {
+                parts.append("then prep \(CookScheduler.weekdayName(forOffset: tomorrow))'s breakfast, lunch & snack")
+            }
+            return CookSessionReminderPlan(session: session, title: "Cook tonight",
+                                           body: parts.joined(separator: " · ") + " — tap for Cook Mode.")
         }
     }
 
-    /// One nudge per batch-cooked day (the tired day has nothing pre-cooked to
-    /// check on, so it's excluded).
-    public static func eveningNudges(for week: VariantWeek) -> [EveningNudgePlan] {
+    /// Every day: point at that day's snack.
+    public static func snackReminders(for week: VariantWeek) -> [SnackReminderPlan] {
         week.days.compactMap { day in
-            guard let sessionID = day.meals.compactMap(\.cookSessionID).first else { return nil }
-            return EveningNudgePlan(nudgeDayOffset: day.dayOffset - 1, forDayOffset: day.dayOffset, sessionID: sessionID)
+            guard let snack = day.meals.first(where: { $0.meal.mealType == .snack }) else { return nil }
+            return SnackReminderPlan(
+                dayOffset: day.dayOffset, title: "Snack time",
+                body: "Have your snack now: \(snack.meal.name) (\(Int(snack.herMacros.kcal.rounded())) kcal) — no sweets!")
         }
     }
 

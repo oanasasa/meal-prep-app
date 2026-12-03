@@ -14,6 +14,15 @@ final class VariantEntity {
     var isActive: Bool = true
     var sortOrder: Int = 0
     var createdAt: Date = Date()
+    /// Days per week the rotation uses this variant (V4 ×3, V2 ×2, …).
+    var weeklyFrequency: Int = 1
+    /// The trainer's ORIGINAL day total for this variant — its macro target.
+    /// Edits/substitutions only warn when they drift > ±5% kcal or protein
+    /// from this. 0 = not captured yet (backfilled on launch).
+    var baselineKcal: Double = 0
+    var baselineProtein: Double = 0
+    var baselineCarbs: Double = 0
+    var baselineFat: Double = 0
 
     @Relationship(deleteRule: .cascade, inverse: \MealEntity.variant)
     var meals: [MealEntity] = []
@@ -35,7 +44,17 @@ final class VariantEntity {
     func asDayVariant() -> DayVariant {
         DayVariant(id: variantID, name: name,
                   meals: meals.sorted { $0.sortOrder < $1.sortOrder }.map { $0.asMealTemplate() },
-                  isActive: isActive)
+                  isActive: isActive, weeklyFrequency: weeklyFrequency)
+    }
+
+    var baseline: MacroVector? {
+        baselineKcal > 0
+            ? MacroVector(kcal: baselineKcal, protein: baselineProtein, carbs: baselineCarbs, fat: baselineFat)
+            : nil
+    }
+
+    func setBaseline(_ m: MacroVector) {
+        baselineKcal = m.kcal; baselineProtein = m.protein; baselineCarbs = m.carbs; baselineFat = m.fat
     }
 
     /// Records the CURRENT (pre-edit) state as a history entry, so an edit can
@@ -57,6 +76,9 @@ final class MealEntity {
     var mealTypeRaw: String = "lunch"
     var batchSafe: Bool = false
     var freshOnly: Bool = false
+    var freezerSafe: Bool = false
+    var prepNote: String = ""
+    var alternativesData: Data = Data()
     var linesData: Data = Data()
     var cookStepsData: Data = Data()
     var sortOrder: Int = 0
@@ -78,6 +100,12 @@ final class MealEntity {
     var mealType: MealType { MealType(rawValue: mealTypeRaw) ?? .lunch }
     var lines: [RecipeLine] { (try? JSONDecoder().decode([RecipeLine].self, from: linesData)) ?? [] }
     var cookSteps: [CookStep] { (try? JSONDecoder().decode([CookStep].self, from: cookStepsData)) ?? [] }
+    var alternatives: [MealAlternative] {
+        (try? JSONDecoder().decode([MealAlternative].self, from: alternativesData)) ?? []
+    }
+    func setAlternatives(_ alts: [MealAlternative]) {
+        alternativesData = (try? JSONEncoder().encode(alts)) ?? Data()
+    }
 
     func setLines(_ lines: [RecipeLine]) {
         linesData = (try? JSONEncoder().encode(lines)) ?? Data()
@@ -88,7 +116,9 @@ final class MealEntity {
 
     func asMealTemplate() -> MealTemplate {
         MealTemplate(id: mealID, name: name, mealType: mealType, lines: lines,
-                    batchSafe: batchSafe, freshOnly: freshOnly, cookSteps: cookSteps)
+                    batchSafe: batchSafe, freshOnly: freshOnly, freezerSafe: freezerSafe,
+                    cookSteps: cookSteps, prepNote: prepNote.isEmpty ? nil : prepNote,
+                    alternatives: alternatives)
     }
 
     static func from(_ template: MealTemplate, sortOrder: Int) -> MealEntity {
@@ -96,8 +126,11 @@ final class MealEntity {
                                 mealTypeRaw: template.mealType.rawValue,
                                 batchSafe: template.batchSafe, freshOnly: template.freshOnly,
                                 sortOrder: sortOrder)
+        entity.freezerSafe = template.freezerSafe
+        entity.prepNote = template.prepNote ?? ""
         entity.setLines(template.lines)
         entity.setCookSteps(template.cookSteps)
+        entity.setAlternatives(template.alternatives)
         return entity
     }
 }

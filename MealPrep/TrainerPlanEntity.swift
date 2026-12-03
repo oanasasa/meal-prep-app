@@ -12,10 +12,10 @@ final class TrainerPlanEntity {
     var dailyCarbs: Double = 150
     var dailyFat: Double = 50
     var mealsPerDay: Int = 4
-    /// Week-by-week toggle: if she hits Thursday gym, the 3rd cook session moves
-    /// from Thursday to Friday.
+    /// Unused since the Dec 2026 update (no gym days); kept so existing stores
+    /// migrate without a schema change.
     var gymThursday: Bool = false
-    /// The partner eats the same meals, scaled up (1.3–1.5×).
+    /// Unused since the Dec 2026 update (partner removed from the app).
     var husbandMultiplier: Double = 1.4
     /// User-facing name for the second eater (editable in Settings). Defaults to
     /// a generic "Partner". Inline default required for SwiftData lightweight
@@ -35,6 +35,28 @@ final class TrainerPlanEntity {
     var morningSummaryMinute: Int = 0
     var eveningNudgeHour: Int = 20
     var eveningNudgeMinute: Int = 0
+
+    // MARK: - Her real routine (change brief)
+    /// The partner always shares dinner; breakfast only when this is on.
+    var partnerEatsBreakfast: Bool = false
+    /// Usual gym time (after work) — drives the pre-gym snack reminder.
+    var gymHour: Int = 18
+    var gymMinute: Int = 0
+    var preGymSnackEnabled: Bool = true
+    var preGymSnackLeadMinutes: Int = 60
+    /// Evening-before "move tomorrow's lunch to the fridge" reminder.
+    var thawReminderEnabled: Bool = true
+    var thawHour: Int = 20
+    var thawMinute: Int = 30
+
+    // MARK: - Daily rhythm (no gym days, no partner — Dec 2026 update)
+    /// Daily snack reminder (eat the planned snack, not sweets). Uses
+    /// `preGymSnackEnabled` as its on/off switch.
+    var snackHour: Int = 16
+    var snackMinute: Int = 30
+    /// Daily "time to cook" reminder (tonight's dinner + tomorrow's prep).
+    var cookHour: Int = 18
+    var cookMinute: Int = 0
 
     init(dailyKcal: Double = 1600, dailyProtein: Double = 130,
          dailyCarbs: Double = 150, dailyFat: Double = 50,
@@ -71,14 +93,6 @@ final class TrainerPlanEntity {
     }
 
     var herProfile: Profile {
-        Profile(id: "her", name: "Her", dailyTarget: daily)
-    }
-
-    var husbandProfile: Profile {
-        // `id` stays "him" (internal, avoids a data migration); the name is the
-        // user's editable, generic partner name.
-        Profile(id: "him", name: partnerName.isEmpty ? "Partner" : partnerName,
-                dailyTarget: daily * husbandMultiplier,
-                portionMultiplier: husbandMultiplier)
+        Profile(id: "her", name: "Her", dailyTarget: daily)   // eats every meal
     }
 }

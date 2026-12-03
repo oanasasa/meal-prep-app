@@ -12,7 +12,7 @@ struct GroceryListTests {
         let lib = try VariantLibrary.loadBundled()
         let port = VariantPortioner(calculator: PortionCalculator(database: db))
         let planner = VariantRotationPlanner(library: lib, portioner: port)
-        return (try planner.plan(gymThursday: false, startIndex: 0), port, db)
+        return (try planner.plan(startIndex: 0), port, db)
     }
 
     @Test func aggregatesAcrossWholeWeekAndBothProfiles() throws {

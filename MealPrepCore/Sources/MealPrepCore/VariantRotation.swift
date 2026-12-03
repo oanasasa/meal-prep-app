@@ -13,29 +13,37 @@ public struct PlannedVariantMeal: Identifiable, Equatable, Sendable {
 
 public struct VariantDay: Identifiable, Equatable, Sendable {
     public var id: Int { dayOffset }
-    public let dayOffset: Int          // 0 = Monday … 6 = Sunday
+    public let dayOffset: Int          // 0 = Sunday … 6 = Saturday
     public let variantID: String
     public let meals: [PlannedVariantMeal]
 }
 
 public struct VariantWeek: Equatable, Sendable {
-    public let weekStartMonday: Date
-    public let gymThursday: Bool
+    /// The Sunday the week starts on.
+    public let weekStart: Date
     public let days: [VariantDay]
+    /// One session per day (Sunday first) — see `CookScheduler`.
     public let cookSessions: [CookSession]
 
     public func day(_ offset: Int) -> VariantDay? { days.first { $0.dayOffset == offset } }
+    public func session(cookedOn offset: Int) -> CookSession? {
+        cookSessions.first { $0.cookDayOffset == offset }
+    }
     public func meals(inSession id: String) -> [PlannedVariantMeal] {
         days.flatMap(\.meals).filter { $0.cookSessionID == id }
     }
 }
 
-/// Assigns one trainer variant per day, rotating through the ACTIVE variants
-/// only (a retired variant is skipped, not deleted — instruction: "deactivate
-/// instead of deleting, history stays intact") so any meal repeats at most
-/// every N days for N active variants. Batch-safe meals on cooked days are
-/// tied to the rolling 2-day cook sessions; fresh/assembly meals (and Sunday,
-/// the uncovered day) are made fresh.
+/// Assigns one trainer variant per day (Sunday … Saturday) from the ACTIVE
+/// variants only (a retired variant is skipped, not deleted). Days are
+/// distributed by each variant's `weeklyFrequency` (V4 ×3, V2 ×2, V1 ×1, V3 ×1
+/// by default) using a smooth weighted round-robin, which spreads repeats out
+/// as evenly as the weights allow.
+///
+/// Session assignment per meal:
+/// - dinner → that evening's session (cooked fresh, eaten the same night).
+/// - other cooked meals (lunches, French toast) → the previous evening's session.
+/// - no-cook meals → the previous evening's breakfast/snack prep checklist.
 public struct VariantRotationPlanner: Sendable {
     public let library: VariantLibrary
     public let portioner: VariantPortioner
@@ -45,22 +53,28 @@ public struct VariantRotationPlanner: Sendable {
         self.portioner = portioner
     }
 
-    public func plan(gymThursday: Bool,
-                     weekStartMonday: Date = Date(),
-                     startIndex: Int = 0) throws -> VariantWeek {
-        let variants = library.all.filter(\.isActive)
-        guard !variants.isEmpty else {
-            return VariantWeek(weekStartMonday: weekStartMonday, gymThursday: gymThursday,
-                               days: [], cookSessions: CookScheduler.sessions(gymThursday: gymThursday))
+    public func plan(weekStart: Date = Date(), startIndex: Int = 0) throws -> VariantWeek {
+        let sequence = Self.weightedSequence(library.all.filter(\.isActive))
+        let sessions = CookScheduler.sessions
+        guard !sequence.isEmpty else {
+            return VariantWeek(weekStart: weekStart, days: [], cookSessions: sessions)
         }
 
         var days: [VariantDay] = []
         for day in 0...6 {
-            let variant = variants[((startIndex + day) % variants.count + variants.count) % variants.count]
-            let session = CookScheduler.session(forDayOffset: day, gymThursday: gymThursday)
+            let n = sequence.count
+            let variant = sequence[((startIndex + day) % n + n) % n]
+            let prepSession = CookScheduler.prepSession(forDayOffset: day)
 
             let meals = try variant.meals.map { meal -> PlannedVariantMeal in
-                let cookSessionID = (meal.batchSafe && !meal.freshOnly) ? session?.id : nil
+                let cookSessionID: String?
+                if meal.mealType == .dinner {
+                    cookSessionID = CookScheduler.sessionID(forDayOffset: day)
+                } else if (meal.batchSafe || meal.freezerSafe) && !meal.freshOnly {
+                    cookSessionID = prepSession?.id
+                } else {
+                    cookSessionID = nil
+                }
                 return PlannedVariantMeal(
                     id: "d\(day)-\(meal.id)",
                     dayOffset: day,
@@ -73,7 +87,28 @@ public struct VariantRotationPlanner: Sendable {
             days.append(VariantDay(dayOffset: day, variantID: variant.id, meals: meals))
         }
 
-        return VariantWeek(weekStartMonday: weekStartMonday, gymThursday: gymThursday,
-                           days: days, cookSessions: CookScheduler.sessions(gymThursday: gymThursday))
+        return VariantWeek(weekStart: weekStart, days: days, cookSessions: sessions)
+    }
+
+    /// Smooth weighted round-robin over `weeklyFrequency`: returns one cycle
+    /// (length = sum of frequencies) with each variant spread out as evenly as
+    /// possible. Variants with frequency ≤ 0 are left out. If every frequency
+    /// is ≤ 0 it falls back to one of each, so the plan is never empty while
+    /// active variants exist.
+    public static func weightedSequence(_ variants: [DayVariant]) -> [DayVariant] {
+        let weighted = variants.filter { $0.weeklyFrequency > 0 }
+        if weighted.isEmpty { return variants }
+        let weights = weighted.map(\.weeklyFrequency)
+        let total = weights.reduce(0, +)
+        var current = Array(repeating: 0, count: weighted.count)
+        var result: [DayVariant] = []
+        for _ in 0..<total {
+            for i in current.indices { current[i] += weights[i] }
+            var best = 0
+            for i in current.indices where current[i] > current[best] { best = i }
+            current[best] -= total
+            result.append(weighted[best])
+        }
+        return result
     }
 }

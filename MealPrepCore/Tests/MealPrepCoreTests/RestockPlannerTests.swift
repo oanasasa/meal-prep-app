@@ -9,7 +9,7 @@ struct RestockPlannerTests {
         let lib = try VariantLibrary.loadBundled()
         let port = VariantPortioner(calculator: PortionCalculator(database: db))
         let planner = VariantRotationPlanner(library: lib, portioner: port)
-        return try planner.plan(gymThursday: false, startIndex: startIndex)
+        return try planner.plan(startIndex: startIndex)
     }
 
     @Test func affectedMealsFindsEveryTemplateUsingTheIngredient() throws {
@@ -22,12 +22,12 @@ struct RestockPlannerTests {
     }
 
     @Test func affectedMealsDedupesRepeatedRotationDays() throws {
-        // With startIndex 0, V1 lands on both Monday (day0) and Friday (day4) — a
-        // single AffectedMeal entry should list both days, not appear twice.
+        // With startIndex 0, V4 lands on Monday, Thursday and Sunday — a single
+        // AffectedMeal entry should list all three days, not appear three times.
         let week = try makeWeek(startIndex: 0)
         let affected = RestockPlanner.affectedMeals(missingIngredientID: "chicken-breast", in: week)
-        let v1m2 = try #require(affected.first { $0.id == "v1-m2" })
-        #expect(v1m2.dayOffsets == [0, 4])
+        let v4m4 = try #require(affected.first { $0.id == "v4-m4" })
+        #expect(v4m4.dayOffsets == [0, 3, 6])
     }
 
     @Test func affectedMealsIsEmptyForUnusedIngredient() throws {

@@ -8,250 +8,256 @@ struct SubstituteContext: Identifiable {
     let title: String
     let lines: [RecipeLine]
     let target: MacroVector
+    /// The meal itself, so trainer-approved alternatives can be offered first.
+    var meal: MealTemplate? = nil
 }
 
-/// Wraps a cook session id so it can drive a `.sheet(item:)`. `weekStart` lets
-/// the caller mark a session against a specific week — the Sunday prep card uses
-/// it to record against the *upcoming* week, not the one that's ending.
+/// Wraps a cook session id so it can drive a `.sheet(item:)`.
 struct CookModeContext: Identifiable {
     let id: String
     var weekStart: Date? = nil
 }
 
+/// The main screen: pick a day (Sunday–Saturday, today preselected), see what
+/// to cook that evening, and tick off each meal as you eat it.
 struct HomeView: View {
     let plan: TrainerPlanEntity
     @Environment(AppModel.self) private var model
     @Environment(\.modelContext) private var context
     @Query private var logs: [DailyLogEntity]
     @Query private var cookLogs: [CookSessionLogEntity]
+    @State private var selectedDay = AppModel.todayOffset()
     @State private var substitute: SubstituteContext?
     @State private var cookModeContext: CookModeContext?
 
-    private var today: VariantDay? { model.todaysVariantDay(for: plan) }
     private var todayOffset: Int { AppModel.todayOffset() }
-
-    /// The prep session the user would actually cook TODAY, the week it prepares,
-    /// and whether it's already been marked cooked — the single source of truth
-    /// for the home status, so it never *assumes* things are cooked. Sunday preps
-    /// the *upcoming* week (the trainer's "Sunday prep" covers next Mon+Tue), so
-    /// its cooked-state is tracked against next Monday, not the week that's ending.
-    private struct TodayPrep {
-        let session: CookSession
-        let weekStart: Date
-        let isCooked: Bool
-    }
-
-    private var todayPrep: TodayPrep? {
-        let sessions = CookScheduler.sessions(gymThursday: plan.gymThursday)
-        let monday = AppModel.currentMonday()
-        if todayOffset == CookScheduler.tiredDayOffset {   // Sunday → prep next week
-            guard let s = sessions.first(where: { $0.id == "sun-prep" }) else { return nil }
-            let nextMonday = Calendar.current.date(byAdding: .day, value: 7, to: monday) ?? monday
-            return TodayPrep(session: s, weekStart: nextMonday, isCooked: sessionCooked(s.id, weekStart: nextMonday))
-        }
-        // Mon–Sat: a session whose cook weekday is today (Tuesday, Thursday/Friday).
-        guard let s = sessions.first(where: { (($0.cookDayOffset % 7) + 7) % 7 == todayOffset }) else { return nil }
-        return TodayPrep(session: s, weekStart: monday, isCooked: sessionCooked(s.id, weekStart: monday))
-    }
-
-    private func sessionCooked(_ sessionID: String, weekStart: Date) -> Bool {
-        let key = CookSessionLogEntity.key(weekStart: weekStart, sessionID: sessionID)
-        return cookLogs.first { $0.sessionKey == key }?.isCooked ?? false
-    }
+    private var isToday: Bool { selectedDay == todayOffset }
+    private var week: VariantWeek? { model.variantWeek(for: plan) }
+    private var day: VariantDay? { week?.day(selectedDay) }
+    private var selectedDate: Date { AppModel.date(forOffset: selectedDay) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     if let err = model.loadError { errorCard(err) }
-                    if let week = model.variantWeek(for: plan), !week.days.allSatisfy(\.meals.isEmpty) {
-                        prepStatusCard(week)
-                    }
-                    if today != nil {
-                        dayTotalCard
-                        ForEach(today?.meals ?? []) { meal in mealCard(meal) }
+                    DayStrip(selected: $selectedDay, today: todayOffset)
+                    if let week, let day {
+                        if let session = week.session(cookedOn: selectedDay) {
+                            cookingCard(session, week: week)
+                        }
+                        mealsHeader(day)
+                        ForEach(day.meals) { mealCard($0) }
+                        dayTotalCard(day)
                     } else if model.loadError == nil {
-                        ContentUnavailableView("No meals today", systemImage: "fork.knife",
-                                               description: Text("Check your macro plan in the Plan tab."))
+                        ContentUnavailableView("No meals planned", systemImage: "fork.knife",
+                                               description: Text("Add or turn on a variant in Plan → Edit meal plan."))
                     }
-                    supplementsCard
-                    waterCard
+                    if isToday {
+                        supplementsCard
+                        waterCard
+                    }
                     Text("All grams are raw weights.")
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
                 .padding()
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle(dayTitle)
+            .navigationTitle(isToday ? "Today" : CookScheduler.weekdayName(forOffset: selectedDay))
+            .toolbar {
+                if !isToday {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Today") { withAnimation { selectedDay = todayOffset } }
+                    }
+                }
+            }
             .sheet(item: $substitute) { ctx in
-                SubstituteView(title: ctx.title, lines: ctx.lines, target: ctx.target)
+                SubstituteView(title: ctx.title, lines: ctx.lines, target: ctx.target, meal: ctx.meal)
             }
             .sheet(item: $cookModeContext) { ctx in
-                CookModeView(sessionID: ctx.id, plan: plan, weekStart: ctx.weekStart)
+                CookModeView(sessionID: ctx.id, plan: plan)
             }
         }
     }
 
-    private var dayTitle: String {
-        "Today · " + CookScheduler.weekdayName(forOffset: todayOffset)
+    // MARK: - Cooking for the selected day
+
+    private func sessionCooked(_ sessionID: String) -> Bool {
+        let key = CookSessionLogEntity.key(weekStart: AppModel.currentWeekStart(), sessionID: sessionID)
+        return cookLogs.first { $0.sessionKey == key }?.isCooked ?? false
     }
 
-    // MARK: - Meals
+    /// Tonight: dinner for today + tomorrow's breakfast, lunch and snack.
+    private func cookingCard(_ session: CookSession, week: VariantWeek) -> some View {
+        let cooked = sessionCooked(session.id)
+        let minutes = model.cookPlan(sessionID: session.id, week: week, plan: plan)?.totalMinutes ?? 0
+        let dinner = week.meals(inSession: session.id).first { $0.meal.mealType == .dinner }
+        let tomorrow = session.prepDayOffsets.first
+        let tomorrowMeals = tomorrow.flatMap { week.day($0) }?.meals.filter { $0.meal.mealType != .dinner } ?? []
+        let when = isToday ? "tonight" : "\(CookScheduler.weekdayName(forOffset: selectedDay)) evening"
+        return Button {
+            cookModeContext = CookModeContext(id: session.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: cooked ? "checkmark.seal.fill" : "frying.pan.fill")
+                        .font(.title2).foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(cooked ? Color.green : Color.orange, in: RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(isToday ? "TONIGHT'S COOKING" : "EVENING COOKING")
+                            .font(.caption.weight(.bold)).foregroundStyle(.orange)
+                        Text(cooked ? "All cooked ✓" : "Cooking \(when) · ~\(minutes) min")
+                            .font(.headline).foregroundStyle(.primary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                }
+                if let dinner {
+                    cookLine("fork.knife", "Dinner: \(dinner.meal.name)")
+                }
+                if let tomorrow, !tomorrowMeals.isEmpty {
+                    cookLine("takeoutbag.and.cup.and.straw.fill",
+                             "For \(CookScheduler.weekdayName(forOffset: tomorrow)): "
+                             + tomorrowMeals.map { "\($0.meal.mealType.displayName.lowercased()) (\($0.meal.name))" }
+                                .joined(separator: ", "))
+                }
+                Text(cooked ? "Tap to see the recipe again" : "Tap to open Cook Mode")
+                    .font(.caption).foregroundStyle(.tint)
+            }
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(cooked ? Color.clear : Color.orange.opacity(0.5), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+    }
 
-    private var dayTotalCard: some View {
-        // Derived live from `model` (rebuilt on every edit via `reload`), so this
-        // card — and its vs-target delta — recalculates the instant a meal changes.
-        let total = MacroVector.sum(today?.meals.map(\.herMacros) ?? [])
-        let delta = MacroDelta(target: plan.daily, actual: total)
+    private func cookLine(_ symbol: String, _ text: String) -> some View {
+        Label {
+            Text(text).font(.subheadline).foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+        }
+    }
+
+    // MARK: - Meals checklist
+
+    private func mealsHeader(_ day: VariantDay) -> some View {
+        let log = log(for: selectedDate)
+        let eaten = day.meals.filter { log?.isEaten($0.id) == true }
+        let eatenKcal = MacroVector.sum(eaten.map(\.herMacros)).kcal
+        let total = MacroVector.sum(day.meals.map(\.herMacros)).kcal
+        return HStack(alignment: .firstTextBaseline) {
+            Text("MEALS · \(day.variantID)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            Text("\(eaten.count) of \(day.meals.count) eaten · \(Fmt.g(eatenKcal)) / \(Fmt.g(total)) kcal")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func mealCard(_ meal: PlannedVariantMeal) -> some View {
+        let eaten = log(for: selectedDate)?.isEaten(meal.id) ?? false
+        return HStack(alignment: .top, spacing: 12) {
+            Button {
+                ensureLog(for: selectedDate).toggleEaten(meal.id)
+            } label: {
+                Image(systemName: eaten ? "checkmark.circle.fill" : "circle")
+                    .font(.title)
+                    .foregroundStyle(eaten ? Color.green : Color.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(eaten ? "Eaten — tap to undo" : "Mark as eaten")
+
+            Button {
+                substitute = SubstituteContext(title: meal.meal.name, lines: meal.meal.lines,
+                                               target: meal.herMacros, meal: meal.meal)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(meal.meal.mealType.displayName.uppercased())
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    Text(meal.meal.name).font(.headline)
+                        .foregroundStyle(eaten ? .secondary : .primary)
+                        .strikethrough(eaten)
+                    cookBadge(meal)
+                    Text("\(Fmt.g(meal.herMacros.kcal)) kcal · \(Fmt.g(meal.herMacros.protein)) g protein")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    if let note = meal.meal.prepNote, !eaten {
+                        Text(note).font(.caption2).foregroundStyle(.tertiary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .opacity(eaten ? 0.7 : 1)
+    }
+
+    /// Where this meal comes from: cooked tonight, or made last night.
+    @ViewBuilder
+    private func cookBadge(_ meal: PlannedVariantMeal) -> some View {
+        if meal.meal.mealType == .dinner {
+            badge("Cook tonight", "frying.pan.fill", .orange)
+        } else {
+            let night = CookScheduler.weekdayName(forOffset: selectedDay - 1)
+            if meal.cookSessionID != nil {
+                badge("Cooked \(night) evening — reheat or eat cold", "takeoutbag.and.cup.and.straw.fill", .brown)
+            } else {
+                badge("Prepped \(night) evening — no cooking", "leaf.fill", .green)
+            }
+        }
+    }
+
+    private func badge(_ text: String, _ symbol: String, _ color: Color) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.caption.weight(.medium)).foregroundStyle(color)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.12), in: Capsule())
+    }
+
+    private func dayTotalCard(_ day: VariantDay) -> some View {
+        let total = MacroVector.sum(day.meals.map(\.herMacros))
+        let target = model.target(forVariant: day.variantID) ?? plan.daily
+        let delta = MacroDelta(target: target, actual: total)
         let tier = ToleranceTier(delta)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("TODAY · \(today?.variantID ?? "—")")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("DAY TOTAL").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Text("target ~\(Fmt.g(plan.dailyKcal)) kcal")
-                    .font(.caption).foregroundStyle(.tertiary)
+                Text("trainer's plan ~\(Fmt.g(target.kcal)) kcal").font(.caption).foregroundStyle(.tertiary)
             }
             MacroSummary(macros: total)
-            HStack(spacing: 6) {
-                Image(systemName: tier == .good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                Text("\(Fmt.signed(delta.absolute.kcal)) kcal vs target")
+            if tier != .good {
+                Label("\(Fmt.signed(delta.absolute.kcal)) kcal vs trainer's plan",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.semibold)).foregroundStyle(tier.color)
             }
-            .font(.subheadline.weight(.semibold)).foregroundStyle(tier.color)
         }
         .padding()
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func mealCard(_ meal: PlannedVariantMeal) -> some View {
-        Button {
-            substitute = SubstituteContext(title: meal.meal.name,
-                                           lines: meal.meal.lines,
-                                           target: meal.herMacros)
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 6) {
-                    Text(meal.meal.mealType.displayName.uppercased())
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    if meal.meal.freshOnly {
-                        Label("fresh", systemImage: "leaf.fill").font(.caption2).foregroundStyle(.green)
-                    } else if meal.cookSessionID != nil {
-                        Label("batch", systemImage: "flame.fill").font(.caption2).foregroundStyle(.orange)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }
-                Text(meal.meal.name).font(.title3.weight(.semibold)).foregroundStyle(.primary)
-                MacroSummary(macros: meal.herMacros)
-            }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-    }
-
-
-    /// Home's cook status. On a prep day it reflects the ACTUAL cooked-state of
-    /// today's session (never assumed); on other days it points at the next
-    /// session that still needs cooking.
-    @ViewBuilder
-    private func prepStatusCard(_ week: VariantWeek) -> some View {
-        if let prep = todayPrep {
-            prepDayCard(prep, week: week)
-        } else {
-            nextSessionCard(week)
-        }
-    }
-
-    private func prepDayCard(_ prep: TodayPrep, week: VariantWeek) -> some View {
-        let mealCount = week.meals(inSession: prep.session.id).count
-        let covers = prep.session.coversDayOffsets
-            .map { CookScheduler.weekdayName(forOffset: $0) }.joined(separator: " + ")
-        return Button {
-            if !prep.isCooked {
-                cookModeContext = CookModeContext(id: prep.session.id, weekStart: prep.weekStart)
-            }
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: prep.isCooked ? "checkmark.seal.fill" : "flame.fill")
-                    .font(.title2).foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(prep.isCooked ? .green : .orange, in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 2) {
-                    if prep.isCooked {
-                        Text("All cooked ✓").font(.headline)
-                        Text("\(prep.session.title) done · covers \(covers)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("Prep day today").font(.subheadline).foregroundStyle(.secondary)
-                        Text("\(prep.session.title): \(mealCount) meal\(mealCount == 1 ? "" : "s") to cook")
-                            .font(.headline)
-                        Text("Covers \(covers)").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if !prep.isCooked {
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }
-            }
-            .padding()
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .disabled(prep.isCooked)
-    }
-
-    private func nextSessionCard(_ week: VariantWeek) -> some View {
-        // Non-prep day: the next session this week that hasn't been cooked yet.
-        let monday = AppModel.currentMonday()
-        let upcoming = week.cookSessions
-            .filter { $0.cookDayOffset >= todayOffset && !sessionCooked($0.id, weekStart: monday) }
-            .sorted { $0.cookDayOffset < $1.cookDayOffset }
-            .first
-        return Button {
-            if let upcoming { cookModeContext = CookModeContext(id: upcoming.id) }
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: upcoming == nil ? "checkmark.circle.fill" : "timer")
-                    .font(.title2).foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.green, in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 2) {
-                    if let upcoming {
-                        Text("Next cook session").font(.subheadline).foregroundStyle(.secondary)
-                        Text("\(upcoming.title) · \(CookScheduler.weekdayName(forOffset: upcoming.cookDayOffset))")
-                            .font(.headline)
-                        Text("Cooks for " + upcoming.coversDayOffsets
-                            .map { CookScheduler.weekdayName(forOffset: $0) }.joined(separator: " + "))
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("No cooking scheduled today").font(.headline)
-                        Text("You're prepped through the week.").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                if upcoming != nil {
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }
-            }
-            .padding()
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .disabled(upcoming == nil)
-    }
-
-    // MARK: - Supplements
+    // MARK: - Supplements (today only)
 
     private var supplementsCard: some View {
-        let log = todayLog()
+        let log = log(for: Date())
         return VStack(alignment: .leading, spacing: 10) {
             Text("SUPPLEMENTS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(Reminders.supplements) { supp in
                 let taken = log?.isTaken(supp.id) ?? false
                 Button {
-                    ensureLog().toggle(supp.id)
+                    ensureLog(for: Date()).toggle(supp.id)
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: taken ? "checkmark.circle.fill" : "circle")
@@ -259,10 +265,13 @@ struct HomeView: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(supp.name).font(.subheadline)
                                 .strikethrough(taken).foregroundStyle(taken ? .secondary : .primary)
-                            Text(reminderTimeText(supp)).font(.caption2).foregroundStyle(.tertiary)
+                            let t = Reminders.time(for: supp)
+                            Text(String(format: "%02d:%02d · %@", t.hour, t.minute, supp.note))
+                                .font(.caption2).foregroundStyle(.tertiary)
                         }
                         Spacer()
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -272,16 +281,10 @@ struct HomeView: View {
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func reminderTimeText(_ supp: SupplementReminder) -> String {
-        let t = Reminders.time(for: supp, dayOffset: todayOffset, thursdayGym: plan.gymThursday)
-        return String(format: "%02d:%02d · %@", t.hour, t.minute, supp.note)
-    }
-
-    // MARK: - Water
+    // MARK: - Water (today only)
 
     private var waterCard: some View {
-        let log = todayLog()
-        let ml = log?.waterMilliliters ?? 0
+        let ml = log(for: Date())?.waterMilliliters ?? 0
         let goal = Reminders.hydrationGoalMilliliters
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -292,13 +295,13 @@ struct HomeView: View {
             }
             ProgressView(value: Double(ml), total: Double(goal)).tint(.blue)
             HStack {
-                Button { ensureLog().waterMilliliters = max(0, ml - 250) } label: {
+                Button { ensureLog(for: Date()).waterMilliliters = max(0, ml - 250) } label: {
                     Image(systemName: "minus.circle.fill").font(.title2)
                 }
                 Spacer()
                 Text("+250 ml per glass").font(.caption).foregroundStyle(.tertiary)
                 Spacer()
-                Button { ensureLog().waterMilliliters = min(goal + 1000, ml + 250) } label: {
+                Button { ensureLog(for: Date()).waterMilliliters = min(goal + 1000, ml + 250) } label: {
                     Image(systemName: "plus.circle.fill").font(.title2)
                 }
             }
@@ -310,15 +313,15 @@ struct HomeView: View {
 
     // MARK: - Log helpers
 
-    private func todayLog() -> DailyLogEntity? {
-        let key = DailyLogEntity.key()
+    private func log(for date: Date) -> DailyLogEntity? {
+        let key = DailyLogEntity.key(for: date)
         return logs.first { $0.dayKey == key }
     }
 
     @discardableResult
-    private func ensureLog() -> DailyLogEntity {
-        if let existing = todayLog() { return existing }
-        let log = DailyLogEntity(dayKey: DailyLogEntity.key())
+    private func ensureLog(for date: Date) -> DailyLogEntity {
+        if let existing = log(for: date) { return existing }
+        let log = DailyLogEntity(dayKey: DailyLogEntity.key(for: date))
         context.insert(log)
         return log
     }
@@ -328,5 +331,50 @@ struct HomeView: View {
             .font(.footnote).padding()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Sunday → Saturday, with today ringed and dotted.
+struct DayStrip: View {
+    @Binding var selected: Int
+    let today: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(0...6, id: \.self) { offset in
+                let isSelected = offset == selected
+                let isToday = offset == today
+                Button {
+                    withAnimation(.snappy) { selected = offset }
+                } label: {
+                    VStack(spacing: 3) {
+                        Text(CookScheduler.shortWeekdayName(forOffset: offset))
+                            .font(.caption2.weight(.semibold))
+                        Text(AppModel.date(forOffset: offset).formatted(.dateTime.day()))
+                            .font(.headline.monospacedDigit())
+                        Circle()
+                            .fill(isToday ? (isSelected ? Color.white : Color.accentColor) : Color.clear)
+                            .frame(width: 5, height: 5)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(isSelected ? Color.white : (isToday ? Color.accentColor : Color.primary))
+                    .background(isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(isToday && !isSelected ? Color.accentColor : .clear, lineWidth: 2))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(CookScheduler.weekdayName(forOffset: offset))\(isToday ? ", today" : "")")
+            }
+        }
+    }
+}
+
+extension Array where Element: Hashable {
+    /// Keeps the first of each repeated element, in order.
+    func uniqued() -> [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
     }
 }

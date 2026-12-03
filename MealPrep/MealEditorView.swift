@@ -5,8 +5,7 @@ import MealPrepCore
 /// Edit one meal: rename, retag batch-safe/fresh-only, add/remove/re-gram
 /// ingredients — all with live day-total macro feedback against the profile's
 /// targets (colour-coded ±5%/±10%/beyond) so you can see the impact before
-/// saving. Grams are always "Her" base weights; the partner's total is shown
-/// too, scaled by his multiplier, to make the propagation visible.
+/// saving. Grams are always her base weights.
 struct MealEditorView: View {
     let meal: MealEntity
     let variant: VariantEntity
@@ -20,13 +19,9 @@ struct MealEditorView: View {
     @State private var mealType: MealType
     @State private var batchSafe: Bool
     @State private var freshOnly: Bool
+    @State private var freezerSafe: Bool
     @State private var lines: [RecipeLine]
     @State private var showIngredientPicker = false
-
-    private var partnerLabel: String {
-        let trimmed = plan.partnerName.trimmingCharacters(in: .whitespaces)
-        return trimmed.isEmpty ? "Partner" : trimmed
-    }
 
     init(meal: MealEntity, variant: VariantEntity, plan: TrainerPlanEntity) {
         self.meal = meal
@@ -36,16 +31,19 @@ struct MealEditorView: View {
         _mealType = State(initialValue: meal.mealType)
         _batchSafe = State(initialValue: meal.batchSafe)
         _freshOnly = State(initialValue: meal.freshOnly)
+        _freezerSafe = State(initialValue: meal.freezerSafe)
         _lines = State(initialValue: meal.lines)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Day total (with this edit)") {
-                    DayTotalBanner(label: "Her", actual: herDayMacros, target: plan.daily)
-                    DayTotalBanner(label: "\(partnerLabel) (×\(String(format: "%.2f", plan.husbandMultiplier)))",
-                                  actual: hisDayMacros, target: plan.daily * plan.husbandMultiplier)
+                Section {
+                    DayTotalBanner(label: "Her day", actual: herDayMacros, target: trainerTarget)
+                } header: {
+                    Text("Day total (with this edit)")
+                } footer: {
+                    Text("Compared with the trainer's original total for this variant.")
                 }
 
                 Section("Meal") {
@@ -56,10 +54,29 @@ struct MealEditorView: View {
                 }
 
                 Section("Cooking") {
-                    Toggle("Batch-safe (cook once, eat over 2 days)", isOn: $batchSafe)
+                    Toggle("Cooked the evening before", isOn: $batchSafe)
                         .onChange(of: batchSafe) { _, new in if new { freshOnly = false } }
-                    Toggle("Fresh-only (assembled same day)", isOn: $freshOnly)
-                        .onChange(of: freshOnly) { _, new in if new { batchSafe = false } }
+                    Toggle("No cooking (breakfast & snack prep)", isOn: $freshOnly)
+                        .onChange(of: freshOnly) { _, new in if new { batchSafe = false; freezerSafe = false } }
+                    Toggle("Freezes well", isOn: $freezerSafe)
+                        .onChange(of: freezerSafe) { _, new in if new { freshOnly = false } }
+                }
+
+                if !meal.alternatives.isEmpty {
+                    Section("Trainer-approved alternatives") {
+                        ForEach(meal.alternatives) { alt in
+                            Button {
+                                lines = alt.lines
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Label(alt.name, systemImage: "star.fill")
+                                    Text(alt.lines.map { "\(model.ingredient($0.ingredientID)?.name ?? $0.ingredientID) \(Fmt.g($0.baseRawGrams)) g" }
+                                        .joined(separator: " · "))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Section("Ingredients (raw grams, Her portion)") {
@@ -168,21 +185,23 @@ struct MealEditorView: View {
 
     private var editedTemplate: MealTemplate {
         MealTemplate(id: meal.mealID, name: name, mealType: mealType, lines: lines,
-                    batchSafe: batchSafe, freshOnly: freshOnly, cookSteps: meal.cookSteps)
+                    batchSafe: batchSafe, freshOnly: freshOnly, freezerSafe: freezerSafe,
+                    cookSteps: meal.cookSteps, prepNote: meal.prepNote.isEmpty ? nil : meal.prepNote,
+                    alternatives: meal.alternatives)
+    }
+
+    private var trainerTarget: MacroVector {
+        variant.baseline ?? ((try? model.portioner.dayMacros(for: variant.asDayVariant())) ?? .zero)
     }
 
     private var editedDayVariant: DayVariant {
         let others = variant.meals.filter { $0.mealID != meal.mealID }.map { $0.asMealTemplate() }
         return DayVariant(id: variant.variantID, name: variant.name, meals: others + [editedTemplate],
-                          isActive: variant.isActive)
+                          isActive: variant.isActive, weeklyFrequency: variant.weeklyFrequency)
     }
 
     private var herDayMacros: MacroVector {
         (try? model.portioner.dayMacros(for: editedDayVariant)) ?? .zero
-    }
-
-    private var hisDayMacros: MacroVector {
-        (try? model.portioner.dayMacros(for: editedDayVariant, multiplier: plan.husbandMultiplier)) ?? .zero
     }
 
     // MARK: - Save
@@ -193,6 +212,7 @@ struct MealEditorView: View {
         meal.mealTypeRaw = mealType.rawValue
         meal.batchSafe = batchSafe
         meal.freshOnly = freshOnly
+        meal.freezerSafe = freezerSafe
         meal.setLines(lines)
         try? context.save()
         model.reload(context: context)
