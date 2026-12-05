@@ -58,6 +58,27 @@ final class TrainerPlanEntity {
     var cookHour: Int = 18
     var cookMinute: Int = 0
 
+    // MARK: - Supplements (two daily notifications)
+    var morningSupplementHour: Int = 8
+    var morningSupplementMinute: Int = 0
+    /// After lunch: omega-3 + DHA with the carb-heavy meal.
+    var lunchSupplementHour: Int = 13
+    var lunchSupplementMinute: Int = 30
+
+    // MARK: - Switched days
+    /// Days she switched to a different variant, as "yyyy-MM-dd=V2" (the day
+    /// key used by DailyLogEntity). Only the current week's entries matter.
+    var dayVariantOverrides: [String] = []
+
+    func variantOverride(for dayKey: String) -> String? {
+        dayVariantOverrides.first { $0.hasPrefix(dayKey + "=") }.map { String($0.dropFirst(dayKey.count + 1)) }
+    }
+
+    func setVariantOverride(_ variantID: String?, for dayKey: String) {
+        dayVariantOverrides.removeAll { $0.hasPrefix(dayKey + "=") }
+        if let variantID { dayVariantOverrides.append("\(dayKey)=\(variantID)") }
+    }
+
     init(dailyKcal: Double = 1600, dailyProtein: Double = 130,
          dailyCarbs: Double = 150, dailyFat: Double = 50,
          mealsPerDay: Int = 4, gymThursday: Bool = false,

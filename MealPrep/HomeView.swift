@@ -47,6 +47,7 @@ struct HomeView: View {
                             cookingCard(session, week: week)
                         }
                         mealsHeader(day)
+                        if switchedFrom != nil { switchedCard(day) }
                         ForEach(day.meals) { mealCard($0) }
                         dayTotalCard(day)
                     } else if model.loadError == nil {
@@ -149,13 +150,87 @@ struct HomeView: View {
         let eaten = day.meals.filter { log?.isEaten($0.id) == true }
         let eatenKcal = MacroVector.sum(eaten.map(\.herMacros)).kcal
         let total = MacroVector.sum(day.meals.map(\.herMacros)).kcal
-        return HStack(alignment: .firstTextBaseline) {
-            Text("MEALS · \(day.variantID)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            Spacer()
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("MEALS · \(day.variantID)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                switchMenu(day)
+            }
             Text("\(eaten.count) of \(day.meals.count) eaten · \(Fmt.g(eatenKcal)) / \(Fmt.g(total)) kcal")
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 4)
+    }
+
+    // MARK: - Switch the day to another variant
+
+    private var dayKey: String { DailyLogEntity.key(for: selectedDate) }
+
+    /// The rotation's variant when this day was switched, else nil.
+    private var switchedFrom: String? {
+        guard plan.variantOverride(for: dayKey) != nil else { return nil }
+        return model.rotationVariantID(forDayOffset: selectedDay, plan: plan)
+    }
+
+    private func switchMenu(_ day: VariantDay) -> some View {
+        Menu {
+            Section("Eat a different day instead") {
+                ForEach(model.variants.all.filter(\.isActive)) { v in
+                    Button {
+                        setOverride(v.id)
+                    } label: {
+                        let dishes = v.meals.filter { $0.mealType == .lunch || $0.mealType == .dinner }.map(\.name)
+                        Label("\(v.id) · \(dishes.joined(separator: ", "))",
+                              systemImage: v.id == day.variantID ? "checkmark" : "fork.knife")
+                    }
+                }
+            }
+            if let original = switchedFrom {
+                Button(role: .destructive) { setOverride(nil) } label: {
+                    Label("Back to the plan (\(original))", systemImage: "arrow.uturn.backward")
+                }
+            }
+        } label: {
+            Label("Switch", systemImage: "arrow.triangle.2.circlepath")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.12), in: Capsule())
+        }
+        .accessibilityLabel("Switch this day to another variant")
+    }
+
+    private func setOverride(_ variantID: String?) {
+        let original = model.rotationVariantID(forDayOffset: selectedDay, plan: plan)
+        plan.setVariantOverride(variantID == original ? nil : variantID, for: dayKey)
+        try? context.save()
+        Task { await MealNotificationScheduler.reschedule(model: model, plan: plan) }
+    }
+
+    /// Shown on a switched day: everything for it, cooked right now.
+    private func switchedCard(_ day: VariantDay) -> some View {
+        let minutes = model.cookNowPlan(dayOffset: selectedDay, plan: plan)?.totalMinutes ?? 0
+        return Button {
+            cookModeContext = CookModeContext(id: CookPlanBuilder.cookNowSessionID(forDayOffset: selectedDay))
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "bolt.fill").font(.title3).foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Color.purple, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Switched to \(day.variantID) (plan was \(switchedFrom ?? "-"))")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.purple)
+                    Text("Cook it now · ~\(minutes) min").font(.headline).foregroundStyle(.primary)
+                    Text("All of the day's meals in one quick Cook Mode")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.purple.opacity(0.4), lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
     }
 
     private func mealCard(_ meal: PlannedVariantMeal) -> some View {
@@ -177,6 +252,9 @@ struct HomeView: View {
                 substitute = SubstituteContext(title: meal.meal.name, lines: meal.meal.lines,
                                                target: meal.herMacros, meal: meal.meal)
             } label: {
+                HStack(alignment: .top, spacing: 12) {
+                FoodPhoto.meal(meal.meal)
+                    .saturation(eaten ? 0 : 1)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Text(meal.meal.mealType.displayName.uppercased())
@@ -195,6 +273,7 @@ struct HomeView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -252,33 +331,56 @@ struct HomeView: View {
 
     private var supplementsCard: some View {
         let log = log(for: Date())
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 14) {
             Text("SUPPLEMENTS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(Reminders.supplements) { supp in
-                let taken = log?.isTaken(supp.id) ?? false
-                Button {
-                    ensureLog(for: Date()).toggle(supp.id)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: taken ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(taken ? Color.green : Color.secondary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(supp.name).font(.subheadline)
-                                .strikethrough(taken).foregroundStyle(taken ? .secondary : .primary)
-                            let t = Reminders.time(for: supp)
-                            Text(String(format: "%02d:%02d · %@", t.hour, t.minute, supp.note))
-                                .font(.caption2).foregroundStyle(.tertiary)
-                        }
+            ForEach(SupplementSlot.allCases, id: \.self) { slot in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(slot == .morning ? "Morning" : "After lunch",
+                              systemImage: slot == .morning ? "sunrise.fill" : "fork.knife")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(slot == .morning ? .orange : .teal)
                         Spacer()
+                        Text(slotTime(slot)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                    .contentShape(Rectangle())
+                    if slot == .afterLunch {
+                        Text("Needs a carb-heavy meal: take them straight after lunch.")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    ForEach(Reminders.supplements(in: slot)) { supp in
+                        let taken = log?.isTaken(supp.id) ?? false
+                        Button {
+                            ensureLog(for: Date()).toggle(supp.id)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: taken ? "checkmark.circle.fill" : "circle")
+                                    .font(.title3)
+                                    .foregroundStyle(taken ? Color.green : Color.secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(supp.name).font(.subheadline)
+                                        .strikethrough(taken).foregroundStyle(taken ? .secondary : .primary)
+                                    Text(supp.note).font(.caption2).foregroundStyle(.tertiary)
+                                }
+                                Spacer()
+                            }
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func slotTime(_ slot: SupplementSlot) -> String {
+        switch slot {
+        case .morning: String(format: "%02d:%02d", plan.morningSupplementHour, plan.morningSupplementMinute)
+        case .afterLunch: String(format: "%02d:%02d", plan.lunchSupplementHour, plan.lunchSupplementMinute)
+        }
     }
 
     // MARK: - Water (today only)

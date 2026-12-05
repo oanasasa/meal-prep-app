@@ -53,7 +53,11 @@ public struct VariantRotationPlanner: Sendable {
         self.portioner = portioner
     }
 
-    public func plan(weekStart: Date = Date(), startIndex: Int = 0) throws -> VariantWeek {
+    /// - Parameter overrides: day offset → variant id, for days she switched to
+    ///   a different variant ("I want to eat something else today"). Unknown
+    ///   ids are ignored and the rotation's variant is used.
+    public func plan(weekStart: Date = Date(), startIndex: Int = 0,
+                     overrides: [Int: String] = [:]) throws -> VariantWeek {
         let sequence = Self.weightedSequence(library.all.filter(\.isActive))
         let sessions = CookScheduler.sessions
         guard !sequence.isEmpty else {
@@ -63,7 +67,8 @@ public struct VariantRotationPlanner: Sendable {
         var days: [VariantDay] = []
         for day in 0...6 {
             let n = sequence.count
-            let variant = sequence[((startIndex + day) % n + n) % n]
+            let rotated = sequence[((startIndex + day) % n + n) % n]
+            let variant = overrides[day].flatMap { library.variant(id: $0) } ?? rotated
             let prepSession = CookScheduler.prepSession(forDayOffset: day)
 
             let meals = try variant.meals.map { meal -> PlannedVariantMeal in

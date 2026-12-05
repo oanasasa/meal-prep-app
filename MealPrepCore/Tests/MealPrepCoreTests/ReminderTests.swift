@@ -1,29 +1,32 @@
 import Testing
 @testable import MealPrepCore
 
-@Suite("Supplement & hydration reminders")
+@Suite("Supplement routine")
 struct ReminderTests {
 
-    @Test func supplementScheduleIsComplete() {
-        let ids = Set(Reminders.supplements.map(\.id))
-        #expect(ids == ["multivitamin", "top-minerals", "krill-oil", "creatine", "magnesium"])
+    @Test func morningStack() {
+        #expect(Reminders.supplements(in: .morning).map(\.id) == ["creatine", "berberine", "aloe-vera", "inofem-duo"])
     }
 
-    @Test func breakfastSupplementsShareASlot() {
-        let breakfast = Reminders.supplements.filter { $0.id == "multivitamin" || $0.id == "top-minerals" }
-        for s in breakfast {
-            #expect(s.cadence == .daily(TimeOfDay(7, 30)))
-        }
+    @Test func afterLunchStackNeedsCarbs() {
+        let ids = Reminders.supplements(in: .afterLunch).map(\.id)
+        #expect(ids == ["omega-3", "dha"])
+        #expect(Reminders.notificationBody(for: .afterLunch).contains("carb"))
     }
 
-    @Test func creatineIsDailyNoGymDays() {
-        let creatine = Reminders.supplements.first { $0.id == "creatine" }!
-        #expect(Reminders.time(for: creatine) == TimeOfDay(9, 0))
+    @Test func oneNotificationPerSlotListingEverything() {
+        let body = Reminders.notificationBody(for: .morning)
+        for supp in Reminders.supplements(in: .morning) { #expect(body.contains(supp.name)) }
+        #expect(SupplementSlot.allCases.count == 2)
     }
 
-    @Test func hydrationDefaults() {
-        #expect(Reminders.hydrationGoalMilliliters == 3000)
-        #expect(Reminders.hydrationTimes.count == 3)
-        #expect(Reminders.hydrationTimes.first == TimeOfDay(10, 0))
+    @Test func afterLunchMentionsTodaysLunch() {
+        let body = Reminders.notificationBody(for: .afterLunch, lunchName: "Beef bolognese pasta")
+        #expect(body.contains("Beef bolognese pasta"))
+    }
+
+    @Test func defaultTimes() {
+        #expect(SupplementSlot.morning.defaultTime == TimeOfDay(8, 0))
+        #expect(SupplementSlot.afterLunch.defaultTime == TimeOfDay(13, 30))
     }
 }

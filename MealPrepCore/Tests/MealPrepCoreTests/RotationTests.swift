@@ -108,4 +108,26 @@ struct RotationTests {
         let variant = DayVariant(id: "VX", name: "Test", meals: [])
         #expect(variant.isActive)
     }
+
+    // MARK: - Switching a day to another variant
+
+    @Test func overrideSwapsOnlyThatDay() throws {
+        let week = try planner().plan(startIndex: 0, overrides: [3: "V1"])
+        #expect(week.days.map(\.variantID) == ["V4", "V2", "V1", "V1", "V3", "V2", "V4"])
+    }
+
+    @Test func overrideMovesThePrepToTheEveningBefore() throws {
+        let week = try planner().plan(startIndex: 0, overrides: [3: "V1"])
+        let lunch = try #require(week.day(3)?.meals.first { $0.meal.mealType == .lunch })
+        #expect(lunch.variantID == "V1")
+        #expect(lunch.cookSessionID == "day-2")   // cooked Tuesday evening
+        let dinner = try #require(week.day(3)?.meals.first { $0.meal.mealType == .dinner })
+        #expect(dinner.cookSessionID == "day-3")
+    }
+
+    @Test func unknownOverrideFallsBackToTheRotation() throws {
+        let week = try planner().plan(startIndex: 0, overrides: [0: "nope"])
+        #expect(week.day(0)?.variantID == "V4")
+    }
 }
+

@@ -2,9 +2,9 @@ import Foundation
 import UserNotifications
 import MealPrepCore
 
-/// Schedules the trainer's supplement + hydration reminders as repeating local
-/// notifications (no server). Supplements repeat every day at a fixed time;
-/// hydration fires a few spaced times a day.
+/// Schedules the two daily supplement notifications as repeating local
+/// notifications (no server): the morning stack, and omega-3 + DHA right after
+/// lunch (which names that day's lunch, so it repeats per weekday).
 enum ReminderScheduler {
 
     static func requestAuthorization() async -> Bool {
@@ -12,25 +12,25 @@ enum ReminderScheduler {
         return (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
-    /// Rebuild the whole schedule from scratch (call on launch). Only removes
-    /// this scheduler's own identifiers ("supp-", "hydration-").
-    static func reschedule(hydration: Bool = true) async {
+    /// Rebuild the schedule from scratch. Also clears old reminders from
+    /// earlier versions (one per supplement, hydration).
+    static func reschedule(plan: TrainerPlanEntity, week: VariantWeek?) async {
         let center = UNUserNotificationCenter.current()
         await removePending(prefix: "supp-", center: center)
         await removePending(prefix: "hydration-", center: center)
 
-        for supp in Reminders.supplements {
-            let t = Reminders.time(for: supp)
-            add(id: "supp-\(supp.id)", title: supp.name, body: supp.note,
-                dateComponents: DateComponents(hour: t.hour, minute: t.minute), center: center)
-        }
+        add(id: "supp-morning", title: SupplementSlot.morning.title,
+            body: Reminders.notificationBody(for: .morning),
+            dateComponents: DateComponents(hour: plan.morningSupplementHour, minute: plan.morningSupplementMinute),
+            center: center)
 
-        if hydration {
-            for (i, t) in Reminders.hydrationTimes.enumerated() {
-                add(id: "hydration-\(i)", title: "Hydration 💧",
-                    body: "Drink water — goal \(Reminders.hydrationGoalMilliliters / 1000) L today.",
-                    dateComponents: DateComponents(hour: t.hour, minute: t.minute), center: center)
-            }
+        for offset in 0...6 {
+            let lunch = week?.day(offset)?.meals.first { $0.meal.mealType == .lunch }?.meal.name
+            var dc = DateComponents(hour: plan.lunchSupplementHour, minute: plan.lunchSupplementMinute)
+            dc.weekday = weekday(fromOffset: offset)
+            add(id: "supp-lunch-\(offset)", title: SupplementSlot.afterLunch.title,
+                body: Reminders.notificationBody(for: .afterLunch, lunchName: lunch),
+                dateComponents: dc, center: center)
         }
     }
 

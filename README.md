@@ -37,7 +37,8 @@ This app does all of that, offline, with no account.
 | **Fridge** | Quick-add from the ingredients your plan uses, already filled in with the week's amounts. Raw meat or fish is flagged after 2 days; frozen food lasts ~3 months. |
 | **Smart substitutions** | When an ingredient is missing, the app suggests replacements and solves for the grams that keep the meal on target. The trainer's approved alternatives come first, and foods you dislike are never suggested. |
 | **Plan editor** | Edit any meal and see the day total change live against the trainer's original. You get a warning only if calories or protein drift more than ±5%. Each variant has its own "days per week", with change history and restore. |
-| **Reminders** | Local notifications for the evening cook, the morning meal summary, the daily snack, the Saturday shopping list, supplements and a 3 L water goal. |
+| **Switch a day** | Feel like a different day's food? Switch any day to another variant: the evening-before prep follows, and "Cook it now" merges all of that day's meals into one quick Cook Mode. |
+| **Reminders** | Only three kinds of local notification: the evening cook, the morning supplement stack, and omega-3 + DHA right after a carb-heavy lunch (naming that day's lunch). |
 
 ## Architecture
 
@@ -55,7 +56,7 @@ This app does all of that, offline, with no account.
                                       └──────────────────────────────────────┘
 ```
 
-- **All the logic lives in a separate Swift package** (`MealPrepCore`) with no UI or persistence code, covered by **105 unit tests** (Swift Testing). The app only shows what the package computes, so every number on screen is tested.
+- **All the logic lives in a separate Swift package** (`MealPrepCore`) with no UI or persistence code, covered by **110 unit tests** (Swift Testing). The app only shows what the package computes, so every number on screen is tested.
 - **The data is stored on the phone.** The trainer's plan ships as JSON. On first launch it's copied into SwiftData, where it becomes editable. It upgrades automatically to new bundled versions, but only if you haven't edited it yourself.
 - **The UI recalculates as you edit.** `AppModel` rebuilds the calculation objects from SwiftData after every change, so the totals and warnings update on every screen straight away.
 
@@ -105,7 +106,7 @@ Run the logic tests without opening Xcode:
 
 ```bash
 cd MealPrepCore
-swift test                     # 105 tests
+swift test                     # 110 tests
 swift run mealprep-demo        # prints a ranked substitution example
 ```
 
@@ -119,7 +120,7 @@ MealPrepCore/
   Sources/MealPrepCore/    planning, cooking, substitution, shopping, fridge logic
   Sources/MealPrepCore/Resources/   ingredients.json · variants.json · recipes.json
   Sources/MealPrepDemo/    command-line demo of the substitution solver
-  Tests/MealPrepCoreTests/ 105 Swift Testing tests
+  Tests/MealPrepCoreTests/ 110 Swift Testing tests
 docs/screenshots/
 ```
 

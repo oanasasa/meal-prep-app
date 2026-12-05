@@ -44,7 +44,6 @@ struct RootView: View {
                 .task {
                     UNUserNotificationCenter.current().delegate = router
                     if await ReminderScheduler.requestAuthorization() {
-                        await ReminderScheduler.reschedule()
                         await MealNotificationScheduler.reschedule(model: model, plan: plan)
                     }
                 }

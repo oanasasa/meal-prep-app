@@ -15,7 +15,16 @@ struct CookModeView: View {
     @Query private var fridgeEntities: [FridgeItemEntity]
 
     private var week: VariantWeek? { model.variantWeek(for: plan) }
-    private var session: CookSession? { week?.cookSessions.first { $0.id == sessionID } }
+    /// "now-<day>": a switched day, everything cooked right away.
+    private var cookNowDay: Int? {
+        sessionID.hasPrefix("now-") ? Int(sessionID.dropFirst(4)) : nil
+    }
+    private var session: CookSession? {
+        if let day = cookNowDay {
+            return CookSession(id: sessionID, title: "Cook it now", cookDayOffset: day, prepDayOffsets: [day])
+        }
+        return week?.cookSessions.first { $0.id == sessionID }
+    }
     private var cookPlan: CookPlan? {
         guard let week else { return nil }
         return model.cookPlan(sessionID: sessionID, week: week, plan: plan)
@@ -73,7 +82,9 @@ struct CookModeView: View {
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.green)
                 }
             }
-            Text("Tonight's dinner + " + session.prepDayOffsets
+            Text(cookNowDay != nil
+                 ? "Everything for \(CookScheduler.weekdayName(forOffset: session.cookDayOffset))'s new plan, made now · run oven, air fryer and stovetop in parallel"
+                 : "Tonight's dinner + " + session.prepDayOffsets
                     .map { CookScheduler.weekdayName(forOffset: $0) }.joined(separator: ", ")
                     + "'s breakfast, lunch & snack · run oven, air fryer and stovetop in parallel")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -203,7 +214,7 @@ struct CookModeView: View {
 
     private func prepChecklistCard(_ cp: CookPlan) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("TOMORROW — NO-COOK PREP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(cookNowDay != nil ? "NO-COOK — JUST ASSEMBLE" : "TOMORROW — NO-COOK PREP").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             ForEach(cp.prepChecklist) { item in
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(CookScheduler.weekdayName(forOffset: item.dayOffset)) \(item.mealType.displayName.lowercased()) · \(item.mealName)"
@@ -249,11 +260,13 @@ struct CookModeView: View {
             // edit to the variant afterward can't silently rewrite history.
             if entry.isCooked && !wasCooked, let cookPlan, let session, let week {
                 decrementFridge(by: cookPlan.batchGrams)
-                let cookedMeals = session.coversDayOffsets
-                    .compactMap { week.day($0) }
-                    .flatMap { $0.meals }
-                    .filter { $0.cookSessionID == sessionID }
-                    .map(\.meal)
+                let cookedMeals = cookNowDay != nil
+                    ? (week.day(session.cookDayOffset)?.meals ?? []).map(\.meal).filter { !$0.cookSteps.isEmpty }
+                    : session.coversDayOffsets
+                        .compactMap { week.day($0) }
+                        .flatMap { $0.meals }
+                        .filter { $0.cookSessionID == sessionID }
+                        .map(\.meal)
                 entry.recordSnapshot(cookedMeals)
             }
         } label: {

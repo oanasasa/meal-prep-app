@@ -82,7 +82,8 @@ struct InventoryView: View {
         return Button {
             decrement(item)
         } label: {
-            HStack {
+            HStack(spacing: 12) {
+                FoodPhoto.ingredient(id: item.ingredientID, section: ingredient?.section)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(ingredient?.name ?? item.ingredientID).font(.subheadline).foregroundStyle(.primary)
                     if expired {
@@ -273,6 +274,7 @@ struct AddFridgeItemView: View {
                 HStack(spacing: 12) {
                     Image(systemName: isOn ? "checkmark.circle.fill" : "plus.circle")
                         .font(.title3).foregroundStyle(isOn ? Color.green : Color.accentColor)
+                    FoodPhoto.ingredient(id: ing.id, section: ing.section, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(ing.name).foregroundStyle(.primary)
                         HStack(spacing: 8) {

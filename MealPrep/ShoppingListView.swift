@@ -124,6 +124,8 @@ struct ShoppingListView: View {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
                     .foregroundStyle(checked ? Color.green : Color.secondary)
+                FoodPhoto.ingredient(id: line.id, section: line.ingredient?.section)
+                    .opacity(checked ? 0.5 : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(line.item.name)
                         .strikethrough(checked)

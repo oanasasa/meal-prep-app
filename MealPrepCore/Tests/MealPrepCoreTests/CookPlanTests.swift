@@ -102,4 +102,21 @@ struct CookPlanTests {
             }
         }
     }
+
+    // MARK: - Cook it now (switched day)
+
+    @Test func cookNowCoversTheWholeDay() throws {
+        let (builder, week) = try makeBuilder()
+        let day = try #require(week.day(4))   // V3
+        let cp = builder.cookNowPlan(for: day, weekStart: week.weekStart, profiles: [her])
+        #expect(cp.sessionID == "now-4")
+        let cooked = Set(cp.stations.flatMap(\.steps).map(\.mealName))
+        let assembled = Set(cp.prepChecklist.map(\.mealName))
+        for meal in day.meals {
+            #expect(cooked.contains(meal.meal.name) || assembled.contains(meal.meal.name),
+                    "\(meal.meal.name) missing from the cook-now plan")
+        }
+        #expect(cp.totalMinutes > 0)
+    }
 }
+

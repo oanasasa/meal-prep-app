@@ -119,6 +119,28 @@ public struct CookPlanBuilder: Sendable {
         self.portioner = portioner
     }
 
+    /// The session id used for "cook it now" plans (see `cookNowPlan`).
+    public static func cookNowSessionID(forDayOffset day: Int) -> String { "now-\(day)" }
+
+    /// "I switched today to another variant — how do I cook it fast?"
+    /// Everything for that one day made right now: every meal with cook steps
+    /// goes on the stations (merged and run in parallel as usual), and the
+    /// no-cook meals become the assembly checklist.
+    public func cookNowPlan(for day: VariantDay, weekStart: Date, profiles: [Profile]) -> CookPlan {
+        let id = Self.cookNowSessionID(forDayOffset: day.dayOffset)
+        let session = CookSession(id: id, title: "Cook it now", cookDayOffset: day.dayOffset,
+                                  prepDayOffsets: [day.dayOffset])
+        let meals = day.meals.map { m in
+            PlannedVariantMeal(id: m.id, dayOffset: m.dayOffset, variantID: m.variantID, meal: m.meal,
+                               herMacros: m.herMacros,
+                               cookSessionID: m.meal.cookSteps.isEmpty ? nil : id)
+        }
+        let week = VariantWeek(weekStart: weekStart,
+                               days: [VariantDay(dayOffset: day.dayOffset, variantID: day.variantID, meals: meals)],
+                               cookSessions: [session])
+        return plan(for: session, week: week, profiles: profiles)
+    }
+
     public func plan(for session: CookSession, week: VariantWeek, profiles: [Profile]) -> CookPlan {
         let sessionMeals: [PlannedVariantMeal] = session.coversDayOffsets
             .compactMap { week.day($0) }

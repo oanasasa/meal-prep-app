@@ -95,7 +95,29 @@ final class AppModel {
     // MARK: - Variant plan (the trainer's actual "Oana 1900" plan)
 
     func variantWeek(for plan: TrainerPlanEntity) -> VariantWeek? {
-        try? planner.plan(weekStart: Self.currentWeekStart(), startIndex: plan.planSeed)
+        try? planner.plan(weekStart: Self.currentWeekStart(), startIndex: plan.planSeed,
+                          overrides: dayOverrides(for: plan))
+    }
+
+    /// This week's switched days (day offset → variant id).
+    func dayOverrides(for plan: TrainerPlanEntity) -> [Int: String] {
+        var result: [Int: String] = [:]
+        for offset in 0...6 {
+            let key = DailyLogEntity.key(for: Self.date(forOffset: offset))
+            if let id = plan.variantOverride(for: key) { result[offset] = id }
+        }
+        return result
+    }
+
+    /// The variant the rotation would give a day, ignoring any switch.
+    func rotationVariantID(forDayOffset offset: Int, plan: TrainerPlanEntity) -> String? {
+        (try? planner.plan(weekStart: Self.currentWeekStart(), startIndex: plan.planSeed))?.day(offset)?.variantID
+    }
+
+    /// Everything for one (switched) day, cooked right now.
+    func cookNowPlan(dayOffset: Int, plan: TrainerPlanEntity) -> CookPlan? {
+        guard let day = variantWeek(for: plan)?.day(dayOffset) else { return nil }
+        return cookPlanBuilder.cookNowPlan(for: day, weekStart: Self.currentWeekStart(), profiles: profiles(for: plan))
     }
 
     func todaysVariantDay(for plan: TrainerPlanEntity) -> VariantDay? {
@@ -125,6 +147,9 @@ final class AppModel {
 
     /// Cook Mode's merged plan for a specific session in this week.
     func cookPlan(sessionID: String, week: VariantWeek, plan: TrainerPlanEntity) -> CookPlan? {
+        if sessionID.hasPrefix("now-"), let day = Int(sessionID.dropFirst(4)) {
+            return cookNowPlan(dayOffset: day, plan: plan)
+        }
         guard let session = week.cookSessions.first(where: { $0.id == sessionID }) else { return nil }
         return cookPlanBuilder.plan(for: session, week: week, profiles: profiles(for: plan))
     }

@@ -72,13 +72,13 @@ struct PlanEntryView: View {
                     Text("Each evening: cook tonight's dinner, then prep tomorrow's breakfast, lunch and snack. Food is never more than a day old.")
                 }
 
-                Section("Reminders") {
-                    timePicker("Morning meal summary", hour: $plan.morningSummaryHour, minute: $plan.morningSummaryMinute)
-                    timePicker("Shopping list (Saturday)", hour: $plan.groceryHour, minute: $plan.groceryMinute)
-                    Toggle("Daily snack reminder", isOn: $plan.preGymSnackEnabled)
-                    if plan.preGymSnackEnabled {
-                        timePicker("Snack time", hour: $plan.snackHour, minute: $plan.snackMinute)
-                    }
+                Section {
+                    timePicker("Morning", hour: $plan.morningSupplementHour, minute: $plan.morningSupplementMinute)
+                    timePicker("After lunch", hour: $plan.lunchSupplementHour, minute: $plan.lunchSupplementMinute)
+                } header: {
+                    Text("Supplement reminders")
+                } footer: {
+                    Text("Morning: creatine, berberine, aloe vera and Inofem Duo in warm water. After lunch: omega-3 and DHA, with a carb-heavy meal.")
                 }
 
                 Section {
@@ -118,8 +118,9 @@ struct PlanEntryView: View {
 
     /// Every setting that changes which meal notifications fire, or when.
     private var reminderSignature: [Int] {
-        [plan.planSeed, plan.groceryHour, plan.groceryMinute, plan.morningSummaryHour, plan.morningSummaryMinute,
-         plan.cookHour, plan.cookMinute, plan.preGymSnackEnabled ? 1 : 0, plan.snackHour, plan.snackMinute]
+        [plan.planSeed, plan.cookHour, plan.cookMinute,
+         plan.morningSupplementHour, plan.morningSupplementMinute,
+         plan.lunchSupplementHour, plan.lunchSupplementMinute, plan.dayVariantOverrides.joined(separator: ",").hashValue]
     }
 
     private func timePicker(_ label: String, hour: Binding<Int>, minute: Binding<Int>) -> some View {
